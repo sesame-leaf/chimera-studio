@@ -23,6 +23,7 @@ from chimera_studio.transcribe.quantize import quantize
 
 MONOPHONIC = ("vocals", "bass")
 BEAT_SOURCE = "drums"
+MIN_BPM = 90  # a slower tracked beat is taken as half the real one (first test song: 67.7 → 135)
 VOCAL_DEFAULT_SYLLABLE = "la"
 INSTRUMENT_SYLLABLE = "du"
 
@@ -52,7 +53,7 @@ def transcribe(
     stems = work / "stems"
     if not (stems / f"{BEAT_SOURCE}.wav").is_file():
         raise TranscribeError(f"no {stems / BEAT_SOURCE}.wav: run separate first")
-    tempo = track_beats(stems / f"{BEAT_SOURCE}.wav")
+    tempo = track_beats(stems / f"{BEAT_SOURCE}.wav").at_least(MIN_BPM)
     origin = math.floor(tempo.to_beats(0.0))  # the score starts on the beat before the song
     analysis = work / "analysis"
     analysis.mkdir(parents=True, exist_ok=True)

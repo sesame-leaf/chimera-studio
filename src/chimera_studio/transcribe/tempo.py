@@ -30,6 +30,19 @@ class TempoMap:
         i = min(max(int(beat // 1), 0), len(b) - 2)
         return b[i] + (beat - i) * (b[i + 1] - b[i])
 
+    def doubled(self) -> TempoMap:
+        """The same time with a beat halfway between each pair: twice the tempo."""
+        b = self.beats
+        return TempoMap([t for a, c in zip(b, b[1:]) for t in (a, (a + c) / 2)] + [b[-1]])
+
+    def at_least(self, bpm: float) -> TempoMap:
+        """Doubled until its average tempo reaches `bpm`. Beat trackers often lock on to half the
+        beat, and a slow beat makes the 16th-note grid too coarse for sung notes."""
+        t = self
+        while t.bpm(0, len(t.beats) - 1) < bpm:
+            t = t.doubled()
+        return t
+
     def bpm(self, start_beat: float, end_beat: float) -> float:
         """The average tempo from `start_beat` to `end_beat`."""
         return 60 * (end_beat - start_beat) / (self.to_seconds(end_beat) - self.to_seconds(start_beat))

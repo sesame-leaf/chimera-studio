@@ -76,13 +76,13 @@ def test_leftover_syllables_are_reported(work: Path) -> None:
 
 
 def test_the_score_carries_the_tempo_map(work: Path) -> None:
-    beats = [i * 0.5 for i in range(9)] + [4.0 + i * 1.0 for i in range(1, 20)]  # 8 beats at 120, then 60
+    beats = [i * 0.5 for i in range(9)] + [4.0 + i * 0.6 for i in range(1, 30)]  # 8 beats at 120, then 100
     heard = {"vocals": [Note(0.0, 12.0, 60)], "bass": []}
     result = transcribe(work, "아", **fakes(tempo=TempoMap(beats), heard=heard))
 
     root = ET.parse(result.scores["vocals"]).getroot()
     tempos = [(m.get("number"), s.get("tempo")) for m in root.iter("measure") for s in m.iter("sound")]
-    assert tempos == [("1", "120"), ("3", "60")]
+    assert tempos == [("1", "120"), ("3", "100")]
 
 
 def test_the_score_starts_on_the_beat_before_the_song_starts(work: Path) -> None:
@@ -148,3 +148,10 @@ def test_saves_each_contour_and_where_the_score_starts(work: Path) -> None:
     assert vocals["hop"] == HOP and len(vocals["midi"]) == 200 and vocals["midi"][0] == 60.0
     timing = json.loads((work / "analysis" / "timing.json").read_text())
     assert timing["score_start"] == pytest.approx(-0.2)  # the beat before 0.3 s
+
+
+def test_a_slow_tracked_tempo_is_doubled(work: Path) -> None:
+    half = TempoMap([i * 1.0 for i in range(64)])  # 60 bpm: likely the real beat's half
+    result = transcribe(work, "가 나 다", **fakes(tempo=half))
+    tempos = [s.get("tempo") for s in ET.parse(result.scores["vocals"]).getroot().iter("sound")]
+    assert tempos == ["120"]

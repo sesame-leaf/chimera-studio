@@ -35,3 +35,15 @@ def test_bpm_past_the_ends_uses_the_edge_intervals() -> None:
 def test_needs_two_or_more_rising_beats(beats: list[float]) -> None:
     with pytest.raises(ValueError):
         TempoMap(beats)
+
+
+def test_doubled_puts_a_beat_halfway_between_each_pair() -> None:
+    t = TempoMap([0.0, 1.0, 3.0]).doubled()
+    assert t.beats == [0.0, 0.5, 1.0, 2.0, 3.0]
+
+
+def test_tempo_below_the_floor_is_doubled_until_it_is_not() -> None:
+    slow = TempoMap([i * 1.5 for i in range(20)])  # 40 bpm
+    assert slow.at_least(90).bpm(0, 10) == pytest.approx(160)
+    steady = TempoMap([i * 0.5 for i in range(20)])  # 120 bpm
+    assert steady.at_least(90).beats == steady.beats

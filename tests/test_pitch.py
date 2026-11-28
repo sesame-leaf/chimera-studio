@@ -36,6 +36,43 @@ def test_a_short_blip_alone_in_silence_is_dropped() -> None:
     assert segment([N] * 4 + [60.0] * 2 + [N] * 4, HOP, min_frames=3) == []
 
 
+def test_vibrato_within_a_semitone_stays_one_note() -> None:
+    vibrato = [60 + 0.7 * math.sin(2 * math.pi * i / 12) for i in range(60)]  # ±0.7 semitone
+    assert [n.midi for n in segment(vibrato, HOP)] == [60]
+
+
+def test_a_pitch_crossing_halfway_between_semitones_does_not_flip_back_and_forth() -> None:
+    wavering = [60.4, 60.6] * 20  # rounds to 60, 61, 60, 61... frame by frame
+    assert len(segment(wavering, HOP)) == 1
+
+
+def test_a_slide_then_a_held_note_is_two_notes() -> None:
+    slide = [60.0] * 20 + [60 + 0.2 * i for i in range(1, 10)] + [62.0] * 20
+    notes = segment(slide, HOP, min_frames=6)  # the passing 61 is shorter than a note
+    assert [n.midi for n in notes] == [60, 62]
+    assert 0.2 < notes[1].start < 0.3
+
+
+def test_a_short_gap_is_bridged() -> None:
+    notes = segment([60.0] * 10 + [N] * 3 + [60.0] * 10, HOP, gap_frames=4)
+    assert [(n.midi, round(n.start, 2), round(n.end, 2)) for n in notes] == [(60, 0.0, 0.23)]
+
+
+def test_a_longer_gap_is_kept() -> None:
+    notes = segment([60.0] * 10 + [N] * 5 + [60.0] * 10, HOP, gap_frames=4)
+    assert len(notes) == 2
+
+
+def test_a_short_note_joins_the_neighbour_closer_in_pitch() -> None:
+    notes = segment([60.0] * 10 + [64.0] * 4 + [65.0] * 10, HOP, min_frames=6)
+    assert [(n.midi, round(n.start, 2), round(n.end, 2)) for n in notes] == [(60, 0.0, 0.1), (65, 0.1, 0.24)]
+
+
+def test_smoothing_removes_single_frame_spikes() -> None:
+    spiky = [60.0] * 10 + [72.0] + [60.0] * 10 + [48.0] + [60.0] * 10
+    assert [n.midi for n in segment(spiky, HOP, smooth=5, change_frames=1, min_frames=1)] == [60]
+
+
 def test_pitch_ranges_cover_the_monophonic_stems() -> None:
     assert set(RANGES) == {"vocals", "bass"}
     lo, hi = RANGES["bass"]
