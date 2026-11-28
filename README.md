@@ -100,7 +100,24 @@ chimera-studio transcribe song --lyrics lyrics.txt
 - 음표보다 음절이 많으면, 남는 음절을 경고로 출력합니다.
 - `--lyrics`를 생략하면 보컬은 모든 음을 "la"로 부릅니다. 베이스는 모든 음을 "du"로 부릅니다.
 
-악보는 4/4박자, 16분음표 격자로 작성합니다. 자동 변환 결과에는 오류가 있을 수 있으므로, MuseScore에서 열어 고친 뒤 다음 단계로 넘기는 것을 전제로 합니다.
+악보는 4/4박자, 16분음표 격자로 작성합니다. 찾은 템포가 90bpm보다 느리면 실제 박의 절반을 찾은 것으로 보고 템포를 두 배로 씁니다. 자동 변환 결과에는 오류가 있을 수 있으므로, MuseScore에서 열어 고친 뒤 다음 단계로 넘기는 것을 전제로 합니다.
+
+### 악보 평가
+
+```bash
+chimera-studio evaluate song
+```
+
+`transcribe`가 만든 악보를 원래 스템과 비교해서 점수를 출력하고, `song/analysis/report.json`에 저장합니다. 악보를 오차 없는 악기로 연주했을 때의 음높이를, 스템에서 측정한 음높이와 시간 구간마다 비교합니다.
+
+| 열 | 뜻 |
+|---|---|
+| `recall` | 스템에서 소리가 나는 구간 중, 악보에도 음이 있는 구간의 비율 |
+| `false+` | 스템이 조용한 구간 중, 악보에 음이 있는 구간의 비율 |
+| `pitch` | 스템에서 소리가 나는 구간 중, 악보의 음높이가 반음의 절반 이내로 맞는 구간의 비율 |
+| `chroma` | `pitch`와 같지만, 옥타브 차이는 맞은 것으로 계산한 비율 |
+
+변환 방식을 바꿨을 때 결과가 좋아졌는지 숫자로 확인하는 용도입니다.
 
 ### 패치 적용
 
@@ -142,6 +159,7 @@ chimera-studio all        song.mp3 --lyrics lyrics.txt → 전체 실행
 - `src/chimera_studio/cli.py`: CLI 진입점과 하위 명령 정의
 - `src/chimera_studio/separate.py`: 1단계 음원 분리(Demucs 호출)
 - `src/chimera_studio/transcribe/`: 2단계 악보 변환. 템포 맵(`tempo.py`, `beats.py`), 음높이 추출(`pitch.py`), 16분음표 격자 맞춤(`quantize.py`), 가사 배정(`lyrics.py`), MusicXML 작성(`musicxml.py`), 전체 흐름(`pipeline.py`)으로 나뉩니다.
+- `src/chimera_studio/evaluate.py`: 악보와 스템을 비교하는 평가
 - `src/chimera_studio/upstream.py`: 원본 checkout과 빌드 결과물의 경로
 - `src/chimera_studio/vendor.py`: submodule에 패치를 적용하는 기능
 - `tests/`: pytest 테스트
