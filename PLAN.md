@@ -53,7 +53,7 @@ render 단계 내부: MusicXML → `bun tools/musicxml-to-notes.ts` → notes JS
 - [x] 실행 환경 준비 스크립트 `scripts/setup.sh`: Rust(wasm32 타깃 포함), bun, Python 패키지 설치, 패치 적용, 원본 CLI와 WASM 빌드. `musicxml-to-notes.ts`가 WASM 빌드를 사용하므로 WASM도 빌드함. 새 환경에서 clone부터 실행해서 검증했고, 다시 실행하면 재컴파일 없이 끝남
 
 ### 1. separate
-- [ ] Demucs `htdemucs_6s`로 vocals, drums, bass, guitar, piano, other 분리
+- [x] Demucs `htdemucs_6s`로 vocals, drums, bass, guitar, piano, other 분리. `chimera-studio separate SONG [--work DIR]`가 `<work>/stems/<stem>.wav`를 만듦 (work 기본값은 곡 파일 이름). Demucs 4.1.0과 torch 2.14 CPU 환경에서, 4초 길이의 wav와 mp3를 각각 약 10초 만에 분리함
 - [ ] 분리 품질 확인 후 보컬 전용 모델 도입 여부 결정
 
 ### 2. transcribe

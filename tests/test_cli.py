@@ -1,8 +1,11 @@
+from pathlib import Path
+
 import pytest
 
 from chimera_studio.cli import main
 
 STAGES = ["separate", "transcribe", "render", "video", "all"]
+UNIMPLEMENTED = ["transcribe", "render", "video", "all"]
 
 
 def test_help_lists_every_stage(capsys: pytest.CaptureFixture[str]) -> None:
@@ -20,10 +23,46 @@ def test_no_command_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None
     assert e.value.code == 2
 
 
-@pytest.mark.parametrize("stage", STAGES)
+@pytest.mark.parametrize("stage", UNIMPLEMENTED)
 def test_unimplemented_stages_fail_clearly(stage: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert main([stage]) == 1
     assert "not implemented" in capsys.readouterr().err
+
+
+def test_separate_command(tmp_path, capsys: pytest.CaptureFixture[str], monkeypatch) -> None:
+    calls = []
+
+    def fake_separate(song, work):
+        calls.append((song, work))
+        return {"vocals": work / "stems" / "vocals.wav"}
+
+    monkeypatch.setattr("chimera_studio.cli.separate", fake_separate)
+
+    assert main(["separate", str(tmp_path / "a.mp3"), "--work", str(tmp_path / "w")]) == 0
+    assert calls == [(tmp_path / "a.mp3", tmp_path / "w")]
+    assert "vocals" in capsys.readouterr().out
+
+
+def test_separate_work_dir_defaults_to_the_song_name(tmp_path, monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr("chimera_studio.cli.separate", lambda song, work: calls.append(work) or {})
+    monkeypatch.chdir(tmp_path)
+
+    main(["separate", "music/My Song.mp3"])
+
+    assert calls == [Path("My Song")]
+
+
+def test_separate_errors_are_reported(tmp_path, capsys: pytest.CaptureFixture[str], monkeypatch) -> None:
+    from chimera_studio.separate import SeparateError
+
+    def boom(song, work):
+        raise SeparateError("no such file: a.mp3")
+
+    monkeypatch.setattr("chimera_studio.cli.separate", boom)
+
+    assert main(["separate", "a.mp3"]) == 1
+    assert "no such file: a.mp3" in capsys.readouterr().err
 
 
 def test_apply_patches_command(tmp_path, capsys: pytest.CaptureFixture[str], monkeypatch) -> None:

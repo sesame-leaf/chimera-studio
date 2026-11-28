@@ -6,6 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from chimera_studio.separate import SeparateError, separate
 from chimera_studio.vendor import PatchError, apply_patches
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,8 +25,10 @@ STAGES = {
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="chimera-studio", description=__doc__)
     sub = p.add_subparsers(dest="command", required=True, metavar="command")
-    for name, help in STAGES.items():
-        sub.add_parser(name, help=help)
+    stages = {name: sub.add_parser(name, help=help) for name, help in STAGES.items()}
+    sp = stages["separate"]
+    sp.add_argument("song", type=Path)
+    sp.add_argument("--work", type=Path, help="work directory (default: the song's name)")
     ap = sub.add_parser("apply-patches", help="apply patches/ to the upstream submodule")
     ap.add_argument("--repo", type=Path, default=VENDOR)
     ap.add_argument("--patches", type=Path, default=PATCHES)
@@ -44,6 +47,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"applied {name}")
         for name in result.skipped:
             print(f"skipped {name} (already applied)")
+        return 0
+    if args.command == "separate":
+        try:
+            stems = separate(args.song, args.work or Path(args.song.stem))
+        except SeparateError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        for name, path in stems.items():
+            print(f"{name}\t{path}")
         return 0
     print(f"{args.command}: not implemented yet", file=sys.stderr)
     return 1

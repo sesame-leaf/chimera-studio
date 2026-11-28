@@ -11,6 +11,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+separate = ["demucs>=4.1"]
 
 [project.scripts]
 chimera-studio = "chimera_studio.cli:main"
@@ -20,3 +21,4 @@ packages = ["src/chimera_studio"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["integration: runs a real external tool (slow)"]
