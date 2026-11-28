@@ -48,7 +48,7 @@ render 단계 내부: MusicXML → `bun tools/musicxml-to-notes.ts` → notes JS
 - [x] submodule 추가 (`vendor/chimera-vocal-synth`)
 - [x] Python 패키지 골격 (`pyproject.toml`, `src/chimera_studio/`, `tests/`)과 CLI 진입점
 - [x] 패치 적용 기능: `chimera-studio apply-patches`가 `patches/*.patch`를 submodule에 파일명 순서로 적용하고, 이미 적용된 패치는 건너뜀
-- [~] 실행 환경 준비 스크립트 `scripts/setup.sh`: Rust(wasm32 타깃 포함), bun, Python 패키지 설치, 패치 적용, 원본 CLI와 WASM 빌드. `musicxml-to-notes.ts`가 WASM 빌드를 사용하므로 WASM도 빌드함. 실제 환경에서 검증 필요
+- [x] 실행 환경 준비 스크립트 `scripts/setup.sh`: Rust(wasm32 타깃 포함), bun, Python 패키지 설치, 패치 적용, 원본 CLI와 WASM 빌드. `musicxml-to-notes.ts`가 WASM 빌드를 사용하므로 WASM도 빌드함. 새 환경에서 clone부터 실행해서 검증했고, 다시 실행하면 재컴파일 없이 끝남
 
 ### 1. separate
 - [ ] Demucs `htdemucs_6s`로 vocals, drums, bass, guitar, piano, other 분리
@@ -65,6 +65,7 @@ render 단계 내부: MusicXML → `bun tools/musicxml-to-notes.ts` → notes JS
 - [ ] (선택) 음성 인식으로 가사 초안 생성
 
 ### 3. render
+- [ ] 패치: `musicxml-to-notes.ts` 한국어 가사 지원. 현재 `replace(/[^A-Za-z']/g, "")`가 라틴 문자 외의 글자를 지워서 한글 가사가 "has no letters" 오류로 중단됨. 엔진의 `lyricsToSyllables`는 한글을 처리하므로 필터를 고치면 됨
 - [ ] 패치: 템포 맵 보존 (`musicxml-to-notes.ts`와 notes JSON, 필요하면 `render notes`)
 - [ ] 패치: 비트박스 이벤트 타임라인 입력
 - [ ] 파트별 `render notes --tele` 호출
