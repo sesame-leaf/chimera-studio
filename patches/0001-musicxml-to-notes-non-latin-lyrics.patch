@@ -1,0 +1,41 @@
+diff --git a/tests/musicxml-to-notes.test.ts b/tests/musicxml-to-notes.test.ts
+index 031a894..1ffbf93 100644
+--- a/tests/musicxml-to-notes.test.ts
++++ b/tests/musicxml-to-notes.test.ts
+@@ -101,4 +101,22 @@ describe("musicxml-to-notes", () => {
+     expect(r.code).toBe(1);
+     expect(r.err).toContain("not supported");
+   });
++
++  test("Korean lyrics, one Hangul syllable per note, are sung as written", () => {
++    const r = run(score([note("C", 1, [["single", "사"]]) + note("D", 1, [["single", "랑"]]) + note("E", 2, [["single", "해"]])]));
++    expect(r.code).toBe(0);
++    expect(JSON.parse(r.out)).toMatchObject({ lyrics: "사 랑 해", notes: [[60, 1], [62, 1], [64, 2]] });
++  });
++
++  test("a Korean word the score splits is joined back up, and a melisma holds its last vowel", () => {
++    const r = run(score([note("C", 1, [["begin", "사"]]) + note("D", 1, [["end", "랑"]]) + note("E", 1) + note("F", 1, [["single", "해"]])]));
++    expect(r.code).toBe(0);
++    expect(JSON.parse(r.out)).toMatchObject({ lyrics: "사랑 - 해", notes: [[60, 1], [62, 1], [64, 1], [65, 1]] });
++  });
++
++  test("Korean and English lyrics mix in one part", () => {
++    const r = run(score([note("C", 2, [["single", "나"]]) + note("D", 2, [["single", "love"]])]));
++    expect(r.code).toBe(0);
++    expect(JSON.parse(r.out).lyrics).toBe("나 love");
++  });
+ });
+diff --git a/tools/musicxml-to-notes.ts b/tools/musicxml-to-notes.ts
+index b1c8880..3cfad8c 100644
+--- a/tools/musicxml-to-notes.ts
++++ b/tools/musicxml-to-notes.ts
+@@ -249,7 +249,8 @@ const errors = new Map<string, string[]>();
+ const warnings = new Map<string, string[]>();
+ const note = (to: Map<string, string[]>, key: string, measure: string) => to.set(key, [...(to.get(key) ?? []), measure]);
+ for (const w of words) {
+-  const joined = w.pieces.join("").replace(/’/g, "'").replace(/[^A-Za-z']/g, "");
++  // letters of any script: the front ends read Hangul, kana and Cyrillic, not only Latin
++  const joined = w.pieces.join("").replace(/’/g, "'").replace(/[^\p{L}\p{M}']/gu, "");
+   if (!joined) fail(`measure ${w.measure}: the lyric "${w.pieces.join("-")}" has no letters`);
+   const word = spell.get(joined.toLowerCase()) ?? joined;
+   const k = w.pieces.length;

@@ -36,11 +36,13 @@ render 단계 내부: MusicXML → `bun tools/musicxml-to-notes.ts` → notes JS
 ## 원본 조사 결과 (submodule `68b4bc7` 기준)
 
 - `render notes <in.json> <out> [male|female|child] [--artic tracks.json] [--tele voice.tele]`가 존재함. 출력 이름은 확장자 없는 stem이고, `--float`로 32비트 WAV를 출력함.
-- notes JSON 형식: `{"bpm", "lyrics", "notes": [[midi, beats], ...]}`. midi ≤ 0은 쉼표. `"lang": "tr"`은 라틴 문자를 터키어로 읽게 함. 한글 가사는 언어 프런트엔드가 처리함.
+- notes JSON 형식: `{"bpm", "lyrics", "notes": [[midi, beats], ...]}`. midi ≤ 0은 쉼표. `"lang": "tr"`은 라틴 문자를 터키어로 읽게 함. `render notes`에서는 한글 가사를 언어 프런트엔드가 처리함. 단, `musicxml-to-notes.ts`는 라틴 문자만 남기므로 패치가 필요함 (3단계).
 - `musicxml-to-notes.ts`는 `<lyric>`을 읽어서 가사를 포함함. 가사가 없는 음은 앞 모음을 끄는 멜리스마로 처리함. 첫 음에 가사가 없으면 실패함.
 - **템포:** `musicxml-to-notes.ts`는 첫 `<sound tempo>`만 사용하고, 템포가 바뀌면 경고만 출력함. JSON에도 `bpm`이 하나뿐임 → 패치 필요.
 - **`.tele`:** `crates/chimera-cli/src/render.rs`의 `TeleRecorder`에 형식이 문서화되어 있음. 매직 `CHTL`, `TELE_VERSION = 1`, 48바이트 헤더, `hop = 768` 샘플마다 한 프레임(약 62.5 fps). 체형 값(bodyFemale, bodyChild)은 소리에 영향을 주는 물리 값이므로 헤더에 포함되어 있음.
 - **비트박스:** `render beatbox [outdir] [preset | pattern] [body] [bpm] [bars]`. 프리셋이나 패턴 문자열을 반복하는 방식이라, 곡 전체의 타격 이벤트 타임라인을 입력하는 방법이 없음 → 패치 또는 별도 입력 경로 필요.
+
+- **원본 테스트의 기존 실패:** 2코어 CPU 환경에서 `bun test tests`를 실행하면, 패치 없이도 5개가 실패함. 실패하는 테스트는 `wasm engine`의 네이티브 비교와 240 bpm 비트, `nerve x-ray`의 일부 항목임. `nerve x-ray`는 실행할 때마다 실패 항목이 바뀌므로 시간 제한 초과로 추정함. 패치를 검증할 때는 이 실패를 기준선으로 삼음.
 
 ## 단계별 작업
 
@@ -65,7 +67,7 @@ render 단계 내부: MusicXML → `bun tools/musicxml-to-notes.ts` → notes JS
 - [ ] (선택) 음성 인식으로 가사 초안 생성
 
 ### 3. render
-- [ ] 패치: `musicxml-to-notes.ts` 한국어 가사 지원. 현재 `replace(/[^A-Za-z']/g, "")`가 라틴 문자 외의 글자를 지워서 한글 가사가 "has no letters" 오류로 중단됨. 엔진의 `lyricsToSyllables`는 한글을 처리하므로 필터를 고치면 됨
+- [x] 패치 `0001-musicxml-to-notes-non-latin-lyrics`: `musicxml-to-notes.ts` 한국어 가사 지원. 원래 `replace(/[^A-Za-z']/g, "")`가 라틴 문자 외의 글자를 지워서 한글 가사가 "has no letters" 오류로 중단되었음. 필터를 `\p{L}\p{M}`으로 바꾸고, 원본 테스트 파일에 한국어 테스트 3개를 추가함. 변환 결과가 `render notes --tele`까지 렌더링되는 것도 확인함
 - [ ] 패치: 템포 맵 보존 (`musicxml-to-notes.ts`와 notes JSON, 필요하면 `render notes`)
 - [ ] 패치: 비트박스 이벤트 타임라인 입력
 - [ ] 파트별 `render notes --tele` 호출
