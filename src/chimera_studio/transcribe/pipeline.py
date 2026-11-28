@@ -1,0 +1,75 @@
+"""Stage 2: `<work>/stems/*.wav` → `<work>/scores/<stem>.musicxml`.
+
+The drums give the tempo map; the monophonic stems (vocals, bass) are tracked, snapped to the
+grid and written one score each. The vocals sing the lyrics; instruments sing one syllable per
+note. Chord instruments and the drums are not transcribed yet.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from chimera_studio.separate import STEMS
+from chimera_studio.transcribe import beats as _beats
+from chimera_studio.transcribe import lyrics as _lyrics
+from chimera_studio.transcribe import pitch as _pitch
+from chimera_studio.transcribe.lyrics import assign
+from chimera_studio.transcribe.model import Lyric
+from chimera_studio.transcribe.musicxml import BEATS_PER_MEASURE, MEASURE, write_part
+from chimera_studio.transcribe.quantize import quantize
+
+MONOPHONIC = ("vocals", "bass")
+BEAT_SOURCE = "drums"
+VOCAL_DEFAULT_SYLLABLE = "la"
+INSTRUMENT_SYLLABLE = "du"
+
+
+class TranscribeError(RuntimeError):
+    pass
+
+
+@dataclass
+class TranscribeResult:
+    scores: dict[str, Path] = field(default_factory=dict)
+    skipped: list[str] = field(default_factory=list)
+    leftover: list[Lyric] = field(default_factory=list)
+
+
+def transcribe(
+    work: Path,
+    lyrics: str | None,
+    *,
+    track=_pitch.track,
+    track_beats=_beats.track_beats,
+    syllabify=_lyrics.syllabify,
+) -> TranscribeResult:
+    work = Path(work)
+    stems = work / "stems"
+    if not (stems / f"{BEAT_SOURCE}.wav").is_file():
+        raise TranscribeError(f"no {stems / BEAT_SOURCE}.wav: run separate first")
+    tempo = track_beats(stems / f"{BEAT_SOURCE}.wav")
+    origin = math.floor(tempo.to_beats(0.0))  # the score starts on the beat before the song
+
+    result = TranscribeResult(skipped=[s for s in STEMS if s not in MONOPHONIC])
+    scores = work / "scores"
+    for stem in MONOPHONIC:
+        wav = stems / f"{stem}.wav"
+        notes = quantize(track(wav, stem), tempo, origin=origin) if wav.is_file() else []
+        if not notes:
+            result.skipped.append(stem)
+            continue
+        if stem == "vocals":
+            syllables = syllabify(lyrics) if lyrics and lyrics.strip() else [Lyric(VOCAL_DEFAULT_SYLLABLE)] * len(notes)
+            notes, result.leftover = assign(notes, syllables)
+        else:
+            notes, _ = assign(notes, [Lyric(INSTRUMENT_SYLLABLE)] * len(notes))
+
+        count = max(1, -(-(notes[-1].start + notes[-1].length) // MEASURE))
+        tempos = [tempo.bpm(origin + i * BEATS_PER_MEASURE, origin + (i + 1) * BEATS_PER_MEASURE) for i in range(count)]
+        scores.mkdir(parents=True, exist_ok=True)
+        path = scores / f"{stem}.musicxml"
+        path.write_text(write_part(notes, tempos, part_name=stem), encoding="utf-8")
+        result.scores[stem] = path
+    return result

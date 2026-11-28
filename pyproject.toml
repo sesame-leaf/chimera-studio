@@ -12,6 +12,7 @@ dependencies = []
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 separate = ["demucs>=4.1"]
+transcribe = ["librosa>=0.11"]
 
 [project.scripts]
 chimera-studio = "chimera_studio.cli:main"

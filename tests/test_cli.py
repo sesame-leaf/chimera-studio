@@ -5,7 +5,7 @@ import pytest
 from chimera_studio.cli import main
 
 STAGES = ["separate", "transcribe", "render", "video", "all"]
-UNIMPLEMENTED = ["transcribe", "render", "video", "all"]
+UNIMPLEMENTED = ["render", "video", "all"]
 
 
 def test_help_lists_every_stage(capsys: pytest.CaptureFixture[str]) -> None:
@@ -83,3 +83,52 @@ def test_apply_patches_command(tmp_path, capsys: pytest.CaptureFixture[str], mon
     out = capsys.readouterr().out
     assert "applied 0001-x.patch" in out
     assert "skipped 0002-y.patch" in out
+
+
+def test_transcribe_command_reads_the_lyrics_file(tmp_path, capsys: pytest.CaptureFixture[str], monkeypatch) -> None:
+    from chimera_studio.transcribe.model import Lyric
+    from chimera_studio.transcribe.pipeline import TranscribeResult
+
+    calls = []
+
+    def fake(work, lyrics):
+        calls.append((work, lyrics))
+        return TranscribeResult(scores={"vocals": work / "scores" / "vocals.musicxml"}, skipped=["drums"], leftover=[Lyric("요")])
+
+    monkeypatch.setattr("chimera_studio.cli.transcribe", fake)
+    lyrics = tmp_path / "lyrics.txt"
+    lyrics.write_text("사랑해요\n", encoding="utf-8")
+
+    assert main(["transcribe", str(tmp_path / "w"), "--lyrics", str(lyrics)]) == 0
+    assert calls == [(tmp_path / "w", "사랑해요\n")]
+    out, err = capsys.readouterr()
+    assert "vocals" in out
+    assert "skipped: drums" in err
+    assert "1 syllable(s) left over" in err and "요" in err
+
+
+def test_transcribe_without_lyrics(tmp_path, monkeypatch) -> None:
+    from chimera_studio.transcribe.pipeline import TranscribeResult
+
+    calls = []
+    monkeypatch.setattr("chimera_studio.cli.transcribe", lambda work, lyrics: calls.append(lyrics) or TranscribeResult())
+
+    assert main(["transcribe", str(tmp_path)]) == 0
+    assert calls == [None]
+
+
+def test_transcribe_errors_are_reported(tmp_path, capsys: pytest.CaptureFixture[str], monkeypatch) -> None:
+    from chimera_studio.transcribe.pipeline import TranscribeError
+
+    def boom(work, lyrics):
+        raise TranscribeError("no drums.wav")
+
+    monkeypatch.setattr("chimera_studio.cli.transcribe", boom)
+
+    assert main(["transcribe", str(tmp_path)]) == 1
+    assert "no drums.wav" in capsys.readouterr().err
+
+
+def test_transcribe_with_a_missing_lyrics_file(tmp_path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["transcribe", str(tmp_path), "--lyrics", str(tmp_path / "nope.txt")]) == 1
+    assert "nope.txt" in capsys.readouterr().err

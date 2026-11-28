@@ -15,6 +15,7 @@ chimera-studio: mp3 한 곡을 입력하면, 모든 파트를 CHIMERA가 합성�
 | 가사 | 사용자가 가사 텍스트를 입력. 음성 인식(Whisper 등)은 선택 기능 |
 | 가사 언어 | 한국어, 영어 |
 | 음원 분리 | Demucs `htdemucs_6s` 단일 모델로 시작 (아래 "보류된 대안" 참고) |
+| 음표 추출 | 단선율 stem(vocals, bass)은 librosa pYIN으로 추출. 품질에 따라 basic-pitch 도입을 검토함. torch를 쓰지 않음 |
 | 드럼 | 음높이 악보 대신 타격 이벤트로 변환해서 `render beatbox`로 합성 |
 | 중간 산출물 | 단계마다 파일로 저장하고, 중간 파일부터 다시 실행할 수 있음. MusicXML은 MuseScore에서 사람이 수정하는 지점 |
 | 박자 정보 | 템포 변화(템포 맵)를 보존함 |
@@ -25,7 +26,7 @@ chimera-studio: mp3 한 곡을 입력하면, 모든 파트를 CHIMERA가 합성�
 
 ```
 chimera-studio separate   song.mp3                     → stems/*.wav
-chimera-studio transcribe stems/ --lyrics lyrics.txt   → scores/*.musicxml   (사람이 수정 가능)
+chimera-studio transcribe WORK --lyrics lyrics.txt     → WORK/scores/*.musicxml   (사람이 수정 가능)
 chimera-studio render     scores/                      → parts/*.wav, parts/*.tele, mix.wav
 chimera-studio video      parts/*.tele [--look x.toml] → parts/*.mov (또는 --webm)
 chimera-studio all        song.mp3 --lyrics lyrics.txt → 전체 실행
@@ -57,13 +58,19 @@ render 단계 내부: MusicXML → `bun tools/musicxml-to-notes.ts` → notes JS
 - [ ] 분리 품질 확인 후 보컬 전용 모델 도입 여부 결정
 
 ### 2. transcribe
-- [ ] 보컬: 단선율 음높이 추출 → MusicXML
-- [ ] 화음 악기(piano, guitar, other): 다성 추출 후 단선율 여러 개로 분할 (선율 하나 = 머리 하나)
-- [ ] 베이스: 단선율 추출
+`chimera-studio transcribe WORK [--lyrics FILE]`가 `<work>/stems/`를 읽어 `<work>/scores/<stem>.musicxml`을 만듦. 4/4박자, 한 박 = 4분음표, 격자 = 16분음표로 가정함. 작성한 MusicXML은 원본 `musicxml-to-notes.ts`로 다시 읽히는 것을 통합 테스트로 확인함.
+
+- [x] 보컬: librosa pYIN으로 단선율 음높이 추출 → 반음 단위로 반올림 → 60 ms보다 짧은 흔들림은 앞 음에 합침 → MusicXML. 합성한 음으로만 검증했고, 실제 곡으로는 검증하지 않음
+- [x] 베이스: 보컬과 같은 방식이며, 음역만 다름
+- [ ] 화음 악기(piano, guitar, other): 다성 추출 후 단선율 여러 개로 분할 (선율 하나 = 머리 하나). basic-pitch는 Python 3.13에서 설치되지 않음(구버전 numpy 빌드 실패). 사용하려면 별도 Python 3.11 환경이 필요하거나, Python 3.13을 지원하는 다른 추출기를 찾아야 함
 - [ ] 드럼: 타격 이벤트 추출 → 비트박스 입력 형식
-- [ ] 템포 맵 추출(비트 추적)과 MusicXML `<sound tempo>` 반영
-- [ ] 가사 텍스트를 보컬 음표에 음절 단위로 정렬하고 `<lyric>`으로 기록
-- [ ] 악기 파트의 가사(예: "du", "la" 같은 의성 음절) 자동 부여
+- [x] 템포 맵: drums stem에서 librosa 비트 추적으로 박 시각을 찾고, 마디마다 평균 템포를 `<sound tempo>`로 기록함. 악보는 곡이 시작되기 직전의 박에서 시작함
+- [x] 가사 정렬(1차): 원본 `chimera syllables`로 가사를 음절로 나누고, 음표에 앞에서부터 하나씩 배정함. 남는 음표는 앞 모음을 끌고, 남는 음절은 경고로 알림. 가사가 없으면 보컬은 "la"로 부름
+- [ ] 가사 정렬(개선): 쉼표와 가사 줄바꿈을 프레이즈 경계로 삼아 정렬. 지금은 한 음절이 어긋나면 그 뒤가 모두 밀림
+- [~] 악기 파트의 의성 음절: 지금은 모든 음에 "du"를 붙임. 악기별 음절 선택은 미정
+- [ ] 박자표 추정: 지금은 4/4로 고정함
+- [ ] MuseScore에서 작성한 MusicXML이 열리고 편집되는지 확인. 음표 종류(`<type>`)를 쓰지 않으므로 표시가 어색할 수 있음
+- [ ] 실제 곡으로 추출 품질 확인. 품질이 부족하면 보컬과 베이스에도 basic-pitch 도입을 검토함
 - [ ] (선택) 음성 인식으로 가사 초안 생성
 
 ### 3. render

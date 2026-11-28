@@ -32,7 +32,7 @@ if ! command -v bun >/dev/null; then
 fi
 
 step "python package"
-python3 -m pip install -q -e ".[dev,separate]"
+python3 -m pip install -q -e ".[dev,separate,transcribe]"
 
 step "patches"
 python3 -m chimera_studio.cli apply-patches
