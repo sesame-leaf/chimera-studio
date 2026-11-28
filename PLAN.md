@@ -46,9 +46,9 @@ render 단계 내부: MusicXML → `bun tools/musicxml-to-notes.ts` → notes JS
 
 ### 0. 기반
 - [x] submodule 추가 (`vendor/chimera-vocal-synth`)
-- [ ] Python 패키지 골격 (`pyproject.toml`, `src/chimera_studio/`, `tests/`)과 CLI 진입점
-- [ ] 패치 적용 스크립트: `patches/*.patch`를 submodule에 적용하고, 이미 적용된 경우 건너뜀
-- [ ] 실행 환경 준비 스크립트: Rust, bun, Python 의존성 설치와 원본 CLI 빌드
+- [x] Python 패키지 골격 (`pyproject.toml`, `src/chimera_studio/`, `tests/`)과 CLI 진입점
+- [x] 패치 적용 기능: `chimera-studio apply-patches`가 `patches/*.patch`를 submodule에 파일명 순서로 적용하고, 이미 적용된 패치는 건너뜀
+- [~] 실행 환경 준비 스크립트 `scripts/setup.sh`: Rust(wasm32 타깃 포함), bun, Python 패키지 설치, 패치 적용, 원본 CLI와 WASM 빌드. `musicxml-to-notes.ts`가 WASM 빌드를 사용하므로 WASM도 빌드함. 실제 환경에서 검증 필요
 
 ### 1. separate
 - [ ] Demucs `htdemucs_6s`로 vocals, drums, bass, guitar, piano, other 분리
