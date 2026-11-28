@@ -102,3 +102,48 @@ def test_the_upstream_converter_reads_what_is_written(tmp_path: Path) -> None:
 
     assert p.returncode == 0, p.stderr
     assert json.loads(p.stdout) == {"bpm": 100, "lyrics": "사랑 - 해", "notes": [[60, 1], [62, 1], [64, 0.5], [0, 0.5], [65, 2], [0, 3]]}
+
+
+PLAIN = {16: ("whole", 0), 12: ("half", 1), 8: ("half", 0), 6: ("quarter", 1), 4: ("quarter", 0), 3: ("eighth", 1), 2: ("eighth", 0), 1: ("16th", 0)}
+
+
+def all_notes(xml: str) -> list[ET.Element]:
+    return [n for m in measures(xml) for n in notes_of(m)]
+
+
+def test_every_note_and_rest_is_a_plain_or_dotted_value_with_its_type() -> None:
+    notes = [GridNote(0, 5, 60), GridNote(5, 7, 62), GridNote(13, 11, 64), GridNote(27, 9, 65)]
+    for n in all_notes(write_part(notes, tempos=[100])):
+        d = int(n.findtext("duration"))
+        assert d in PLAIN, d
+        assert (n.findtext("type"), len(n.findall("dot"))) == PLAIN[d]
+
+
+def test_a_length_no_single_note_can_write_is_tied_pieces() -> None:
+    [m] = measures(write_part([GridNote(0, 5, 60, Lyric("아"))], tempos=[100]))
+    a, b = notes_of(m)[:2]
+    assert (a.findtext("duration"), b.findtext("duration")) == ("4", "1")
+    assert [t.get("type") for t in a.findall("tie")] == ["start"]
+    assert [t.get("type") for t in b.findall("tie")] == ["stop"]
+    assert a.findtext("lyric/text") == "아" and b.find("lyric") is None
+
+
+def test_a_rest_of_odd_length_is_several_rests() -> None:
+    [m] = measures(write_part([GridNote(5, 11, 60)], tempos=[100]))
+    rests = [int(n.findtext("duration")) for n in notes_of(m) if n.find("rest") is not None]
+    assert sum(rests) == 5 and all(d in PLAIN for d in rests)
+
+
+def test_every_measure_adds_up_to_four_beats() -> None:
+    notes, t = [], 0
+    for i in range(60):  # lengths 1..13 and gaps 0..3, crossing many barlines
+        t += i % 4
+        notes.append(GridNote(t, 1 + (i * 7) % 13, 60 + i % 12))
+        t += notes[-1].length
+    for m in measures(write_part(notes, tempos=[100])):
+        assert sum(int(n.findtext("duration")) for n in notes_of(m)) == 16
+
+
+def test_rests_are_in_voice_one_too() -> None:
+    for n in all_notes(write_part([GridNote(4, 4, 60)], tempos=[100])):
+        assert n.findtext("voice") == "1"

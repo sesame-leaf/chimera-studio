@@ -14,6 +14,8 @@ from chimera_studio.transcribe.quantize import GRID
 
 BEATS_PER_MEASURE = 4
 MEASURE = GRID * BEATS_PER_MEASURE
+# the lengths one written note can have (in 16ths): plain or dotted, longest first
+NOTE_VALUES = [(16, "whole", 0), (12, "half", 1), (8, "half", 0), (6, "quarter", 1), (4, "quarter", 0), (3, "eighth", 1), (2, "eighth", 0), (1, "16th", 0)]
 SPELLING = [("C", 0), ("C", 1), ("D", 0), ("D", 1), ("E", 0), ("F", 0), ("F", 1), ("G", 0), ("G", 1), ("A", 0), ("A", 1), ("B", 0)]
 
 
@@ -21,16 +23,28 @@ def _tempo(bpm: float) -> str:
     return f"{round(bpm, 2):g}"
 
 
-def _note(midi: int | None, duration: int, tie_stop: bool = False, tie_start: bool = False, lyric=None) -> str:
+def _values(length: int) -> list[tuple[int, str, int]]:
+    """Split a length into writable note values, longest first."""
+    out = []
+    for value in NOTE_VALUES:
+        while length >= value[0]:
+            out.append(value)
+            length -= value[0]
+    return out
+
+
+def _note(midi: int | None, value: tuple[int, str, int], tie_stop: bool = False, tie_start: bool = False, lyric=None) -> str:
+    duration, kind, dots = value
+    shape = f"<voice>1</voice><type>{kind}</type>{'<dot/>' * dots}"
     if midi is None:
-        return f"<note><rest/><duration>{duration}</duration></note>"
+        return f"<note><rest/><duration>{duration}</duration>{shape}</note>"
     step, alter = SPELLING[midi % 12]
     pitch = f"<step>{step}</step>{f'<alter>{alter}</alter>' if alter else ''}<octave>{midi // 12 - 1}</octave>"
     ties = ('<tie type="stop"/>' if tie_stop else "") + ('<tie type="start"/>' if tie_start else "")
     tied = ('<tied type="stop"/>' if tie_stop else "") + ('<tied type="start"/>' if tie_start else "")
     notations = f"<notations>{tied}</notations>" if tied else ""
     ly = f"<lyric number=\"1\"><syllabic>{lyric.syllabic}</syllabic><text>{escape(lyric.text)}</text></lyric>" if lyric else ""
-    return f"<note><pitch>{pitch}</pitch><duration>{duration}</duration>{ties}<voice>1</voice>{notations}{ly}</note>"
+    return f"<note><pitch>{pitch}</pitch><duration>{duration}</duration>{ties}{shape}{notations}{ly}</note>"
 
 
 def write_part(notes: Sequence[GridNote], tempos: Sequence[float], part_name: str = "Voice") -> str:
@@ -43,14 +57,17 @@ def write_part(notes: Sequence[GridNote], tempos: Sequence[float], part_name: st
     bodies: list[list[str]] = [[] for _ in range(count)]
 
     def put(start: int, length: int, midi: int | None, lyric=None) -> None:
-        first = True
+        # cut at barlines, then into writable values; a note's pieces are tied, a rest's are not
+        pieces = []
         while length > 0:
             m = start // MEASURE
             piece = min(length, (m + 1) * MEASURE - start)
-            last = piece == length
-            tied = midi is not None
-            bodies[m].append(_note(midi, piece, tie_stop=tied and not first, tie_start=tied and not last, lyric=lyric if first else None))
-            start, length, first = start + piece, length - piece, False
+            pieces += [(m, v) for v in _values(piece)]
+            start, length = start + piece, length - piece
+        tied = midi is not None
+        for i, (m, v) in enumerate(pieces):
+            first, last = i == 0, i == len(pieces) - 1
+            bodies[m].append(_note(midi, v, tie_stop=tied and not first, tie_start=tied and not last, lyric=lyric if first else None))
 
     t = 0
     for n in notes:
