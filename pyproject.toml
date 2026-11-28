@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chimera-studio"
+version = "0.1.0"
+description = "Turn a song into CHIMERA-sung audio and per-part alpha-channel video"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+chimera-studio = "chimera_studio.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/chimera_studio"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
