@@ -6,6 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from chimera_studio.evaluate import evaluate
 from chimera_studio.separate import SeparateError, separate
 from chimera_studio.transcribe.pipeline import TranscribeError, transcribe
 from chimera_studio.upstream import PATCHES, VENDOR
@@ -30,6 +31,8 @@ def build_parser() -> argparse.ArgumentParser:
     tp = stages["transcribe"]
     tp.add_argument("work", type=Path, help="work directory holding stems/")
     tp.add_argument("--lyrics", type=Path, help="lyrics text file (UTF-8); without it the vocals sing 'la'")
+    ev = sub.add_parser("evaluate", help="compare each score with the stem it came from")
+    ev.add_argument("work", type=Path)
     ap = sub.add_parser("apply-patches", help="apply patches/ to the upstream submodule")
     ap.add_argument("--repo", type=Path, default=VENDOR)
     ap.add_argument("--patches", type=Path, default=PATCHES)
@@ -57,6 +60,17 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         for name, path in stems.items():
             print(f"{name}\t{path}")
+        return 0
+    if args.command == "evaluate":
+        try:
+            report = evaluate(args.work)
+        except FileNotFoundError as e:
+            print(f"error: {e.filename}: missing; run transcribe first", file=sys.stderr)
+            return 1
+        print(f"{'stem':<8} {'notes':>6} {'recall':>8} {'false+':>8} {'pitch':>8} {'chroma':>8}")
+        for name, m in report.items():
+            cells = [m.voicing_recall, m.voicing_false_alarm, m.raw_pitch_accuracy, m.raw_chroma_accuracy]
+            print(f"{name:<8} {m.notes:>6} " + " ".join(f"{c:>8.1%}" for c in cells))
         return 0
     if args.command == "transcribe":
         try:

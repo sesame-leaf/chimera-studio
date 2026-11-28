@@ -24,10 +24,22 @@ def work(tmp_path: Path) -> Path:
     return tmp_path / "work"
 
 
+HOP = 0.01
+
+
+def frames(notes: list[Note], hop: float = HOP) -> tuple[list[float | None], float]:
+    """The pitch contour a tracker would hear for `notes`."""
+    out: list[float | None] = [None] * round(max((n.end for n in notes), default=0) / hop)
+    for n in notes:
+        for i in range(round(n.start / hop), round(n.end / hop)):
+            out[i] = float(n.midi)
+    return out, hop
+
+
 def fakes(tempo=STEADY, heard=None):
     heard = heard or {"vocals": [Note(0.0, 0.5, 60), Note(0.5, 1.0, 62), Note(1.0, 2.0, 64)], "bass": [Note(0.0, 2.0, 36)]}
     return {
-        "track": lambda wav, stem: heard[stem],
+        "contour": lambda wav, stem: frames(heard[stem]),
         "track_beats": lambda wav: tempo,
         "syllabify": lambda text: [Lyric(w) for w in text.split()],
     }
@@ -126,3 +138,13 @@ def test_end_to_end_on_synthetic_stems(work: Path) -> None:
     assert out["lyrics"] == "사랑해요"
     assert [m for m, _ in out["notes"] if m > 0] == [69, 72, 67, 69]
     assert out["bpm"] == pytest.approx(120, rel=0.05)
+
+
+def test_saves_each_contour_and_where_the_score_starts(work: Path) -> None:
+    late = TempoMap([0.3 + i * 0.5 for i in range(64)])
+    transcribe(work, "가 나 다", **fakes(tempo=late))
+
+    vocals = json.loads((work / "analysis" / "vocals.f0.json").read_text())
+    assert vocals["hop"] == HOP and len(vocals["midi"]) == 200 and vocals["midi"][0] == 60.0
+    timing = json.loads((work / "analysis" / "timing.json").read_text())
+    assert timing["score_start"] == pytest.approx(-0.2)  # the beat before 0.3 s

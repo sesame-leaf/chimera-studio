@@ -5,6 +5,7 @@ import pytest
 from chimera_studio.cli import main
 
 STAGES = ["separate", "transcribe", "render", "video", "all"]
+TOOLS = ["apply-patches", "evaluate"]
 UNIMPLEMENTED = ["render", "video", "all"]
 
 
@@ -13,7 +14,7 @@ def test_help_lists_every_stage(capsys: pytest.CaptureFixture[str]) -> None:
         main(["--help"])
     assert e.value.code == 0
     out = capsys.readouterr().out
-    for stage in STAGES + ["apply-patches"]:
+    for stage in STAGES + TOOLS:
         assert stage in out
 
 
@@ -132,3 +133,18 @@ def test_transcribe_errors_are_reported(tmp_path, capsys: pytest.CaptureFixture[
 def test_transcribe_with_a_missing_lyrics_file(tmp_path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["transcribe", str(tmp_path), "--lyrics", str(tmp_path / "nope.txt")]) == 1
     assert "nope.txt" in capsys.readouterr().err
+
+
+def test_evaluate_command_prints_a_table(tmp_path, capsys: pytest.CaptureFixture[str], monkeypatch) -> None:
+    from chimera_studio.evaluate import Metrics
+
+    monkeypatch.setattr("chimera_studio.cli.evaluate", lambda work: {"vocals": Metrics(0.9, 0.1, 0.6, 0.7, 42)})
+
+    assert main(["evaluate", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "vocals" in out and "60.0%" in out and "42" in out
+
+
+def test_evaluate_without_analysis_is_an_error(tmp_path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["evaluate", str(tmp_path)]) == 1
+    assert "transcribe" in capsys.readouterr().err

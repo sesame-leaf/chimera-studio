@@ -44,8 +44,8 @@ def segment(midi: Sequence[float | None], hop: float, min_frames: int = 3) -> li
     return [Note(first * hop, (first + frames) * hop, p) for p, first, frames in merged if p is not None]
 
 
-def track(wav: Path, stem: str) -> list[Note]:
-    """The notes of a monophonic stem ("vocals" or "bass")."""
+def contour(wav: Path, stem: str) -> tuple[list[float | None], float]:
+    """A monophonic stem's pitch per frame (MIDI, None when unvoiced), and the frame hop in seconds."""
     import librosa
     import numpy as np
 
@@ -53,5 +53,13 @@ def track(wav: Path, stem: str) -> list[Note]:
     y, sr = librosa.load(str(wav), sr=RATE, mono=True)
     f0, voiced, _ = librosa.pyin(y, fmin=fmin, fmax=fmax, sr=sr, hop_length=HOP)
     midi = [float(librosa.hz_to_midi(f)) if v and not np.isnan(f) else None for f, v in zip(f0, voiced)]
-    hop = HOP / sr
+    return midi, HOP / sr
+
+
+def notes_from_contour(midi: Sequence[float | None], hop: float) -> list[Note]:
     return segment(midi, hop, min_frames=max(1, round(MIN_NOTE_SECONDS / hop)))
+
+
+def track(wav: Path, stem: str) -> list[Note]:
+    """The notes of a monophonic stem ("vocals" or "bass")."""
+    return notes_from_contour(*contour(wav, stem))

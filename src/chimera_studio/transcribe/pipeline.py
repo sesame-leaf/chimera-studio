@@ -7,6 +7,7 @@ note. Chord instruments and the drums are not transcribed yet.
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,22 +42,31 @@ def transcribe(
     work: Path,
     lyrics: str | None,
     *,
-    track=_pitch.track,
+    contour=_pitch.contour,
     track_beats=_beats.track_beats,
     syllabify=_lyrics.syllabify,
 ) -> TranscribeResult:
+    """Also writes `<work>/analysis/`: each stem's pitch contour (`<stem>.f0.json`) and where
+    score time 0 falls in the song (`timing.json`), for `evaluate`."""
     work = Path(work)
     stems = work / "stems"
     if not (stems / f"{BEAT_SOURCE}.wav").is_file():
         raise TranscribeError(f"no {stems / BEAT_SOURCE}.wav: run separate first")
     tempo = track_beats(stems / f"{BEAT_SOURCE}.wav")
     origin = math.floor(tempo.to_beats(0.0))  # the score starts on the beat before the song
+    analysis = work / "analysis"
+    analysis.mkdir(parents=True, exist_ok=True)
+    (analysis / "timing.json").write_text(json.dumps({"score_start": tempo.to_seconds(origin)}))
 
     result = TranscribeResult(skipped=[s for s in STEMS if s not in MONOPHONIC])
     scores = work / "scores"
     for stem in MONOPHONIC:
         wav = stems / f"{stem}.wav"
-        notes = quantize(track(wav, stem), tempo, origin=origin) if wav.is_file() else []
+        notes = []
+        if wav.is_file():
+            midi, hop = contour(wav, stem)
+            (analysis / f"{stem}.f0.json").write_text(json.dumps({"hop": hop, "midi": midi}))
+            notes = quantize(_pitch.notes_from_contour(midi, hop), tempo, origin=origin)
         if not notes:
             result.skipped.append(stem)
             continue
