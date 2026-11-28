@@ -81,6 +81,7 @@ render 단계 내부: MusicXML → `bun tools/musicxml-to-notes.ts` → notes JS
 - [ ] 알파 채널 프레임 → ProRes 4444 `.mov`, 옵션으로 WebM
 
 ### 5. 완성 후 검토
+- [ ] torch 없이 음원을 분리하는 옵션. 음원 분리에 계속 Demucs를 쓴다면, 용량이 큰 torch에 의존하지 않고 실행하는 방법을 선택 사항으로 제공함. 후보는 Demucs를 C++로 포팅한 구현(demucs.cpp)과 ONNX Runtime으로 변환한 모델이며, `htdemucs_6s` 지원 여부와 품질 차이를 검증해야 함
 - [ ] GPU가 없는 환경에서 헤드리스 WebGL 렌더링 속도 확인. 영상 렌더링이 파이프라인 전체의 병목이 될 가능성이 높으므로, 전체 파이프라인을 완성한 다음에 측정하고 개선 방법을 검토함
 
 ## 보류된 대안

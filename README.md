@@ -1,2 +1,152 @@
 # chimera-studio
-Extension of https://github.com/jamesondh/chimera-vocal-synth
+
+chimera-studio는 mp3 한 곡을 입력받아서, 곡의 모든 파트를 [CHIMERA](https://github.com/jamesondh/chimera-vocal-synth)로 합성하는 CLI입니다. CHIMERA는 물리 모델링 방식의 음성 합성기입니다. 최종 출력은 CHIMERA가 합성한 음악과, 파트별 알파 채널 영상입니다.
+
+> 이 프로젝트는 개발 초기 단계입니다. 현재는 음원 분리(`separate`)와 패치 적용(`apply-patches`)만 동작합니다. 자세한 내용은 [진행 상태](#진행-상태)를 참고하세요.
+
+## 원본 CHIMERA와의 관계
+
+chimera-studio는 원본 CHIMERA를 대체하지 않고, 원본 위에 곡 단위 작업 흐름을 더하는 확장 프로젝트입니다.
+
+- 원본은 `vendor/chimera-vocal-synth`에 git submodule로 들어 있습니다. 원본 코드는 직접 수정하지 않고, 필요한 변경은 `patches/`의 패치 파일로 관리합니다.
+- 원본에 이미 있는 도구(MusicXML 변환, 오프라인 렌더링, `.tele` 기록, 3D 머리 렌더러 등)는 다시 만들지 않고 그대로 사용합니다. 부족한 부분만 패치합니다.
+- 조율 CLI는 Python으로 작성되어 있으며, 원본의 Rust CLI(`chimera`)와 bun 도구는 하위 프로세스로 호출합니다.
+- 최종 음악에는 CHIMERA가 합성한 소리만 들어갑니다. 원곡 음원은 출력에 섞이지 않습니다.
+- 원본 CHIMERA는 MIT 라이선스로 배포됩니다(`vendor/chimera-vocal-synth/LICENSE`).
+
+## 파이프라인
+
+파이프라인은 네 단계로 구성됩니다. 단계마다 결과를 파일로 저장하므로, 중간 파일부터 다시 실행할 수 있도록 설계되어 있습니다.
+
+```
+mp3 ─ separate ─> stems/*.wav ─ transcribe ─> scores/*.musicxml ─ render ─> parts/*.wav, parts/*.tele, mix.wav ─ video ─> parts/*.mov
+```
+
+1. **separate**: Demucs `htdemucs_6s` 모델로 곡을 vocals, drums, bass, guitar, piano, other 여섯 개 스템으로 분리합니다.
+2. **transcribe** (계획): 스템마다 음높이를 추출해서 MusicXML 악보를 만들고, 사용자가 입력한 가사 텍스트를 보컬 음표에 정렬합니다. MusicXML은 사람이 MuseScore에서 직접 수정할 수 있는 지점입니다. 드럼은 음높이 악보 대신 타격 이벤트로 변환합니다.
+3. **render** (계획): 원본의 `tools/musicxml-to-notes.ts`로 MusicXML을 notes JSON으로 바꾸고, `chimera render notes ... --tele`로 파트별 WAV와 `.tele`를 만든 다음, 파트 WAV를 섞어서 `mix.wav`를 만듭니다. 드럼은 `chimera render beatbox`로 합성합니다.
+4. **video** (계획): `.tele` 파일을 원본의 three.js 머리 렌더러로 그려서 파트별 알파 채널 영상을 만듭니다. 기본 형식은 ProRes 4444 `.mov`이고, 옵션으로 WebM(VP9 알파)을 지원할 예정입니다.
+
+`.tele`는 CHIMERA가 렌더링 중에 기록하는 음향 상태 파일입니다. v1 형식은 원본의 `crates/chimera-cli/src/render.rs`에 있는 `TeleRecorder`에 문서화되어 있습니다.
+
+## 진행 상태
+
+계획과 결정 사항은 [PLAN.md](PLAN.md)에서 추적합니다. 현재 상태는 다음과 같습니다.
+
+| 단계 | 상태 |
+|---|---|
+| 0. 기반 (submodule, 패키지 골격, `apply-patches`, `scripts/setup.sh`) | 완료 |
+| 1. separate | 동작함. 보컬 전용 모델 도입 여부는 아직 검토 중입니다 |
+| 2. transcribe | 미착수 |
+| 3. render | 한국어 가사 패치(`0001`)만 완료. CLI 명령은 미구현입니다 |
+| 4. video | 미착수 |
+
+CLI에는 `transcribe`, `render`, `video`, `all` 명령이 등록되어 있지만, 실행하면 `not implemented yet`을 출력하고 종료 코드 1로 끝납니다.
+
+## 설치
+
+### 요구 사항
+
+- Python 3.11 이상
+- git
+- `curl` (Rust와 bun이 설치되어 있지 않을 때 `scripts/setup.sh`가 이를 사용해서 설치합니다)
+
+### 설치 절차
+
+submodule까지 함께 받아야 하므로 `--recurse-submodules`로 clone합니다.
+
+```bash
+git clone --recurse-submodules https://github.com/sesame-leaf/chimera-studio.git
+cd chimera-studio
+scripts/setup.sh
+```
+
+`scripts/setup.sh`는 다음 작업을 순서대로 수행합니다. 이미 끝난 단계는 건너뛰므로 다시 실행해도 안전합니다.
+
+1. submodule이 비어 있으면 `git submodule update --init --recursive`를 실행합니다.
+2. Rust가 없으면 rustup으로 설치하고, `wasm32-unknown-unknown` 타깃을 추가합니다.
+3. bun이 없으면 설치합니다.
+4. `pip install -e ".[dev,separate]"`로 이 패키지를 설치합니다. 이때 pytest와 Demucs가 함께 설치됩니다.
+5. `chimera-studio apply-patches`로 `patches/`의 패치를 submodule에 적용합니다.
+6. submodule 안에서 `bun install`, `cargo build --release -p chimera-cli`, `bun run wasm`을 실행해서 원본 CLI와 WASM을 빌드합니다. `musicxml-to-notes.ts`가 WASM 빌드를 사용하기 때문에 WASM도 빌드합니다.
+
+빌드가 끝나면 원본 CLI는 `vendor/chimera-vocal-synth/target/release/chimera`에 생성됩니다.
+
+## 사용법
+
+### 음원 분리
+
+```bash
+chimera-studio separate song.mp3
+```
+
+Demucs `htdemucs_6s`로 곡을 분리해서 `<work>/stems/<stem>.wav` 여섯 개를 만들고, 스템 이름과 파일 경로를 한 줄씩 출력합니다. 작업 디렉터리(`<work>`)는 기본적으로 곡 파일 이름에서 확장자를 뺀 이름입니다. 위 예시에서는 `song/stems/`에 결과가 생성됩니다. 다른 위치를 쓰려면 `--work`를 지정합니다.
+
+```bash
+chimera-studio separate song.mp3 --work work/song
+```
+
+같은 작업 디렉터리에서 다시 실행하면 이전 스템은 새 결과로 교체됩니다.
+
+### 패치 적용
+
+```bash
+chimera-studio apply-patches
+```
+
+`patches/*.patch`를 파일명 순서대로 submodule에 적용합니다. 이미 적용된 패치는 `skipped`로 표시하고 건너뜁니다. 적용할 수 없는 패치가 있으면 오류를 출력하고 종료 코드 1로 끝나며, 그 패치는 submodule에 반영되지 않습니다. `--repo`와 `--patches`로 대상 저장소와 패치 디렉터리를 바꿀 수 있습니다. `scripts/setup.sh`가 이 명령을 실행하므로, 보통은 직접 실행할 필요가 없습니다.
+
+### 계획된 명령
+
+아래 명령은 **계획** 단계이며 아직 동작하지 않습니다. 인자 형식은 PLAN.md의 설계안이고, 구현하면서 바뀔 수 있습니다.
+
+```
+# 계획: 아직 구현되지 않았습니다
+chimera-studio transcribe stems/ --lyrics lyrics.txt   → scores/*.musicxml
+chimera-studio render     scores/                      → parts/*.wav, parts/*.tele, mix.wav
+chimera-studio video      parts/*.tele [--look x.toml] → parts/*.mov (또는 --webm)
+chimera-studio all        song.mp3 --lyrics lyrics.txt → 전체 실행
+```
+
+## 원본 연동 방식
+
+원본 저장소는 `vendor/chimera-vocal-synth` submodule로 고정되어 있습니다(현재 커밋 `68b4bc7`). submodule 안의 파일을 직접 수정해서 커밋하지 않고, 변경 사항은 모두 `patches/`에 `git diff` 형식의 패치 파일로 둡니다. 패치는 `chimera-studio apply-patches`가 파일명 순서대로 적용하므로, 패치 파일 이름은 `0001-`, `0002-`처럼 번호로 시작합니다.
+
+### 현재 패치 목록
+
+| 패치 | 목적 |
+|---|---|
+| `0001-musicxml-to-notes-non-latin-lyrics.patch` | `tools/musicxml-to-notes.ts`가 한국어 가사를 처리하도록 합니다. 원래 코드는 `replace(/[^A-Za-z']/g, "")`로 라틴 문자 외의 글자를 지웠기 때문에, 한글 가사가 "has no letters" 오류로 중단되었습니다. 필터를 유니코드 문자 클래스(`\p{L}\p{M}`)로 바꾸고, `tests/musicxml-to-notes.test.ts`에 한국어 가사 테스트 3개를 추가합니다. |
+
+템포 맵 보존과 비트박스 이벤트 타임라인 입력을 위한 패치도 계획되어 있습니다(PLAN.md 3단계).
+
+## 개발
+
+개발 규칙은 [CLAUDE.md](CLAUDE.md)에 정리되어 있으며, 원본 자체의 규칙은 `vendor/chimera-vocal-synth/CLAUDE.md`와 `AGENTS.md`에 있습니다. 이 프로젝트는 TDD로 개발합니다. 작업을 진행하면 PLAN.md의 체크리스트도 함께 갱신해야 합니다.
+
+### 소스 구성
+
+- `src/chimera_studio/cli.py`: CLI 진입점과 하위 명령 정의
+- `src/chimera_studio/separate.py`: 1단계 음원 분리(Demucs 호출)
+- `src/chimera_studio/vendor.py`: submodule에 패치를 적용하는 기능
+- `tests/`: pytest 테스트
+- `patches/`: 원본에 적용하는 패치 파일
+- `scripts/setup.sh`: 실행 환경 준비 스크립트
+
+### 테스트 실행
+
+```bash
+pytest
+```
+
+실제 외부 도구를 실행하는 느린 테스트에는 `integration` 마커가 붙어 있습니다. 현재 통합 테스트는 실제 Demucs로 짧은 wav와 mp3를 분리하는 테스트입니다. Demucs가 설치되어 있지 않으면 건너뛰고, mp3 테스트는 `ffmpeg`가 없을 때도 건너뜁니다.
+
+```bash
+# 빠른 단위 테스트만 실행합니다
+pytest -m "not integration"
+
+# 통합 테스트만 실행합니다
+pytest -m integration
+```
+
+원본 저장소의 테스트는 submodule 안에서 `bun test tests`로 실행합니다. PLAN.md에 따르면 2코어 CPU 환경에서는 패치 없이도 5개 테스트가 실패하며, 패치를 검증할 때는 이 실패를 기준선으로 삼습니다.
