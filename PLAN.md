@@ -10,7 +10,6 @@ chimera-studio: mp3 한 곡을 입력하면, 모든 파트를 CHIMERA가 합성�
 |---|---|
 | 원본 연동 | `vendor/chimera-vocal-synth` git submodule + `patches/`의 패치 파일. 원본 코드를 직접 수정하지 않음 |
 | 구현 언어 | 조율 CLI는 Python. 원본 Rust CLI(`chimera`)와 bun 도구는 하위 프로세스로 호출 |
-| 실행·테스트 환경 | Colab. 로컬에서는 테스트하지 않음 |
 | 개발 방식 | TDD |
 | 최종 음악 | CHIMERA가 합성한 소리만 섞음. 원곡 음원은 출력에 들어가지 않음 |
 | 가사 | 사용자가 가사 텍스트를 입력. 음성 인식(Whisper 등)은 선택 기능 |
@@ -49,7 +48,7 @@ render 단계 내부: MusicXML → `bun tools/musicxml-to-notes.ts` → notes JS
 - [x] submodule 추가 (`vendor/chimera-vocal-synth`)
 - [ ] Python 패키지 골격 (`pyproject.toml`, `src/chimera_studio/`, `tests/`)과 CLI 진입점
 - [ ] 패치 적용 스크립트: `patches/*.patch`를 submodule에 적용하고, 이미 적용된 경우 건너뜀
-- [ ] Colab 환경 준비 스크립트: Rust, bun, Python 의존성 설치와 원본 CLI 빌드
+- [ ] 실행 환경 준비 스크립트: Rust, bun, Python 의존성 설치와 원본 CLI 빌드
 
 ### 1. separate
 - [ ] Demucs `htdemucs_6s`로 vocals, drums, bass, guitar, piano, other 분리
@@ -77,7 +76,7 @@ render 단계 내부: MusicXML → `bun tools/musicxml-to-notes.ts` → notes JS
 - [ ] 원본 three.js 머리 렌더러를 헤드리스 브라우저에서 프레임 단위로 구동
 - [ ] `.tele`(약 62.5 fps)를 영상 fps로 보간
 - [ ] 알파 채널 프레임 → ProRes 4444 `.mov`, 옵션으로 WebM
-- [ ] Colab 헤드리스 WebGL 속도 확인
+- [ ] GPU가 없는 환경에서 헤드리스 WebGL 렌더링 속도 확인
 
 ## 보류된 대안
 
