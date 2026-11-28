@@ -22,6 +22,32 @@ SMOOTH_FRAMES = 5
 
 
 CHANGE_SEMITONES = 0.8  # how far the pitch must move from the note's to start a new one
+FALL_SEMITONES = 5  # a phrase's last note this far below the one before is a fall-off, not a note
+MIN_VOICED_PROB = 0.5
+FLOOR_DB = -40  # frames this far below the stem's loud parts are silence
+FALL_SECONDS = 0.3
+# (min voicing probability, floor dB) per stem, from a sweep on the first test song: a quarter
+# of the vocal frames pYIN calls voiced score under 0.11 (breath, fades, chorus); 0.05 brought
+# vocal false alarms 12.8% -> 3.6% and the notes near the syllable count. pYIN scores bass ~0.01
+# throughout, so bass gets no probability gate.
+GATES = {"vocals": (0.05, -60), "bass": (0.0, -60)}
+
+
+def gate(
+    midi: Sequence[float | None],
+    prob: Sequence[float],
+    rms: Sequence[float],
+    min_prob: float = MIN_VOICED_PROB,
+    floor_db: float = FLOOR_DB,
+) -> list[float | None]:
+    """Unvoice frames pYIN is unsure of, and frames far quieter than the stem's loud parts.
+
+    pYIN's tracking prefers a continuous pitch, so where a phrase fades into breath it can carry a
+    pitch on (often an octave low) through the fade.
+    """
+    loud = sorted(rms)[round(0.95 * (len(rms) - 1))] if rms else 0.0
+    floor = loud * 10 ** (floor_db / 20)
+    return [m if m is not None and p >= min_prob and r >= floor else None for m, p, r in zip(midi, prob, rms)]
 
 
 def _smooth(midi: Sequence[float | None], width: int) -> list[float | None]:
@@ -63,6 +89,7 @@ def segment(
     change_frames: int = 3,
     gap_frames: int = 0,
     smooth: int = 1,
+    fall_frames: int = 0,
 ) -> list[Note]:
     """Frame pitches (MIDI, None when unvoiced) → notes.
 
@@ -71,7 +98,8 @@ def segment(
     (vibrato, pitch crossing half a semitone); a new note starts where the pitch has moved further
     for `change_frames` frames in a row. A note shorter than `min_frames` joins the neighbour it
     touches that is closer in pitch, or is dropped when it touches none. A note's pitch is the
-    median of its frames, rounded to a semitone.
+    median of its frames, rounded to a semitone. A phrase's last note shorter than `fall_frames`
+    and `FALL_SEMITONES` or more below the note it follows is a fall-off and is dropped.
     """
     frames = _bridge(_smooth(midi, smooth), gap_frames)
 
@@ -112,6 +140,13 @@ def segment(
             notes[j][0], notes[j][1] = min(notes[j][0], first), max(notes[j][1], end)
         del notes[k]
 
+    def fall_off(k: int) -> bool:
+        first, end, p = notes[k]
+        follows = k > 0 and notes[k - 1][1] == first and notes[k - 1][2] - p >= FALL_SEMITONES
+        phrase_end = k == len(notes) - 1 or notes[k + 1][0] > end
+        return follows and phrase_end and end - first < fall_frames
+
+    notes = [n for k, n in enumerate(notes) if not fall_off(k)]
     return [Note(first * hop, end * hop, p) for first, end, p in notes]
 
 
@@ -122,16 +157,19 @@ def contour(wav: Path, stem: str) -> tuple[list[float | None], float]:
 
     fmin, fmax = RANGES[stem]
     y, sr = librosa.load(str(wav), sr=RATE, mono=True)
-    f0, voiced, _ = librosa.pyin(y, fmin=fmin, fmax=fmax, sr=sr, hop_length=HOP)
-    midi = [float(librosa.hz_to_midi(f)) if v and not np.isnan(f) else None for f, v in zip(f0, voiced)]
-    return midi, HOP / sr
+    f0, voiced, prob = librosa.pyin(y, fmin=fmin, fmax=fmax, sr=sr, hop_length=HOP)
+    rms = librosa.feature.rms(y=y, hop_length=HOP)[0]
+    n = min(len(f0), len(rms))
+    midi = [float(librosa.hz_to_midi(f)) if v and not np.isnan(f) else None for f, v in zip(f0[:n], voiced[:n])]
+    min_prob, floor_db = GATES[stem]
+    return gate(midi, [float(p) for p in prob[:n]], [float(r) for r in rms[:n]], min_prob, floor_db), HOP / sr
 
 
 def notes_from_contour(midi: Sequence[float | None], hop: float) -> list[Note]:
     def frames(seconds: float) -> int:
         return max(1, round(seconds / hop))
 
-    return segment(midi, hop, min_frames=frames(MIN_NOTE_SECONDS), change_frames=frames(CHANGE_SECONDS), gap_frames=round(GAP_SECONDS / hop), smooth=SMOOTH_FRAMES)
+    return segment(midi, hop, min_frames=frames(MIN_NOTE_SECONDS), change_frames=frames(CHANGE_SECONDS), gap_frames=round(GAP_SECONDS / hop), smooth=SMOOTH_FRAMES, fall_frames=frames(FALL_SECONDS))
 
 
 def track(wav: Path, stem: str) -> list[Note]:

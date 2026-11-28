@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from chimera_studio.transcribe.model import Note
-from chimera_studio.transcribe.pitch import RANGES, segment
+from chimera_studio.transcribe.pitch import GATES, RANGES, gate, segment
 
 HOP = 0.01
 N = None
@@ -71,6 +71,46 @@ def test_a_short_note_joins_the_neighbour_closer_in_pitch() -> None:
 def test_smoothing_removes_single_frame_spikes() -> None:
     spiky = [60.0] * 10 + [72.0] + [60.0] * 10 + [48.0] + [60.0] * 10
     assert [n.midi for n in segment(spiky, HOP, smooth=5, change_frames=1, min_frames=1)] == [60]
+
+
+def test_gate_drops_unsure_frames() -> None:
+    assert gate([60.0, 60.0, 60.0], [0.9, 0.2, 0.9], [1.0, 1.0, 1.0], min_prob=0.5) == [60.0, None, 60.0]
+
+
+def test_gate_drops_quiet_frames() -> None:
+    rms = [1.0] * 8 + [0.001, 0.02]  # -60 dB and -34 dB below the loud part
+    assert gate([60.0] * 10, [0.9] * 10, rms, floor_db=-40)[-2:] == [None, 60.0]
+
+
+def test_gate_keeps_unvoiced_frames_unvoiced() -> None:
+    assert gate([None, 60.0], [0.9, 0.9], [1.0, 1.0]) == [None, 60.0]
+
+
+def test_bass_is_not_gated_by_voicing_probability() -> None:
+    # pYIN scores bass as barely voiced (~0.01 on the first test song); a probability gate
+    # removed 87% of its notes there
+    assert GATES["bass"][0] == 0.0
+    assert 0.0 < GATES["vocals"][0] <= 0.1
+
+
+def test_a_fall_at_the_end_of_a_phrase_is_dropped() -> None:
+    notes = segment([60.0] * 30 + [48.0] * 15 + [N] * 10 + [62.0] * 30, HOP, min_frames=6, fall_frames=20)
+    assert [n.midi for n in notes] == [60, 62]
+
+
+def test_a_long_low_note_at_the_end_of_a_phrase_is_kept() -> None:
+    notes = segment([60.0] * 30 + [48.0] * 40, HOP, min_frames=6, fall_frames=20)
+    assert [n.midi for n in notes] == [60, 48]
+
+
+def test_a_leap_down_inside_a_phrase_is_kept() -> None:
+    notes = segment([60.0] * 30 + [48.0] * 15 + [50.0] * 30, HOP, min_frames=6, fall_frames=20)
+    assert [n.midi for n in notes] == [60, 48, 50]
+
+
+def test_a_small_step_down_at_the_end_is_kept() -> None:
+    notes = segment([60.0] * 30 + [57.0] * 15, HOP, min_frames=6, fall_frames=20)
+    assert [n.midi for n in notes] == [60, 57]
 
 
 def test_pitch_ranges_cover_the_monophonic_stems() -> None:
