@@ -1,0 +1,91 @@
+# PLAN
+
+chimera-studio: mp3 한 곡을 입력하면, 모든 파트를 CHIMERA가 합성해서 부른 음악과 파트별 알파 채널 영상을 출력하는 CLI.
+
+진행 상태 표기: `[ ]` 미착수 · `[~]` 진행 중 · `[x]` 완료
+
+## 결정 사항
+
+| 항목 | 결정 |
+|---|---|
+| 원본 연동 | `vendor/chimera-vocal-synth` git submodule + `patches/`의 패치 파일. 원본 코드를 직접 수정하지 않음 |
+| 구현 언어 | 조율 CLI는 Python. 원본 Rust CLI(`chimera`)와 bun 도구는 하위 프로세스로 호출 |
+| 실행·테스트 환경 | Colab. 로컬에서는 테스트하지 않음 |
+| 개발 방식 | TDD |
+| 최종 음악 | CHIMERA가 합성한 소리만 섞음. 원곡 음원은 출력에 들어가지 않음 |
+| 가사 | 사용자가 가사 텍스트를 입력. 음성 인식(Whisper 등)은 선택 기능 |
+| 가사 언어 | 한국어, 영어 |
+| 음원 분리 | Demucs `htdemucs_6s` 단일 모델로 시작 (아래 "보류된 대안" 참고) |
+| 드럼 | 음높이 악보 대신 타격 이벤트로 변환해서 `render beatbox`로 합성 |
+| 중간 산출물 | 단계마다 파일로 저장하고, 중간 파일부터 다시 실행할 수 있음. MusicXML은 MuseScore에서 사람이 수정하는 지점 |
+| 박자 정보 | 템포 변화(템포 맵)를 보존함 |
+| `.tele` | 버전 번호를 넣고 문서화함. 외형 설정은 `.tele`에 넣지 않고 별도 설정 파일로 분리 |
+| 영상 형식 | 기본 ProRes 4444 `.mov`, 옵션으로 WebM(VP9 알파) |
+
+## 파이프라인과 CLI
+
+```
+chimera-studio separate   song.mp3                     → stems/*.wav
+chimera-studio transcribe stems/ --lyrics lyrics.txt   → scores/*.musicxml   (사람이 수정 가능)
+chimera-studio render     scores/                      → parts/*.wav, parts/*.tele, mix.wav
+chimera-studio video      parts/*.tele [--look x.toml] → parts/*.mov (또는 --webm)
+chimera-studio all        song.mp3 --lyrics lyrics.txt → 전체 실행
+```
+
+render 단계 내부: MusicXML → `bun tools/musicxml-to-notes.ts` → notes JSON → `chimera render notes <in.json> <out> <body> --tele <out>.tele`
+
+## 원본 조사 결과 (submodule `68b4bc7` 기준)
+
+- `render notes <in.json> <out> [male|female|child] [--artic tracks.json] [--tele voice.tele]`가 존재함. 출력 이름은 확장자 없는 stem이고, `--float`로 32비트 WAV를 출력함.
+- notes JSON 형식: `{"bpm", "lyrics", "notes": [[midi, beats], ...]}`. midi ≤ 0은 쉼표. `"lang": "tr"`은 라틴 문자를 터키어로 읽게 함. 한글 가사는 언어 프런트엔드가 처리함.
+- `musicxml-to-notes.ts`는 `<lyric>`을 읽어서 가사를 포함함. 가사가 없는 음은 앞 모음을 끄는 멜리스마로 처리함. 첫 음에 가사가 없으면 실패함.
+- **템포:** `musicxml-to-notes.ts`는 첫 `<sound tempo>`만 사용하고, 템포가 바뀌면 경고만 출력함. JSON에도 `bpm`이 하나뿐임 → 패치 필요.
+- **`.tele`:** `crates/chimera-cli/src/render.rs`의 `TeleRecorder`에 형식이 문서화되어 있음. 매직 `CHTL`, `TELE_VERSION = 1`, 48바이트 헤더, `hop = 768` 샘플마다 한 프레임(약 62.5 fps). 체형 값(bodyFemale, bodyChild)은 소리에 영향을 주는 물리 값이므로 헤더에 포함되어 있음.
+- **비트박스:** `render beatbox [outdir] [preset | pattern] [body] [bpm] [bars]`. 프리셋이나 패턴 문자열을 반복하는 방식이라, 곡 전체의 타격 이벤트 타임라인을 입력하는 방법이 없음 → 패치 또는 별도 입력 경로 필요.
+
+## 단계별 작업
+
+### 0. 기반
+- [x] submodule 추가 (`vendor/chimera-vocal-synth`)
+- [ ] Python 패키지 골격 (`pyproject.toml`, `src/chimera_studio/`, `tests/`)과 CLI 진입점
+- [ ] 패치 적용 스크립트: `patches/*.patch`를 submodule에 적용하고, 이미 적용된 경우 건너뜀
+- [ ] Colab 환경 준비 스크립트: Rust, bun, Python 의존성 설치와 원본 CLI 빌드
+
+### 1. separate
+- [ ] Demucs `htdemucs_6s`로 vocals, drums, bass, guitar, piano, other 분리
+- [ ] 분리 품질 확인 후 보컬 전용 모델 도입 여부 결정
+
+### 2. transcribe
+- [ ] 보컬: 단선율 음높이 추출 → MusicXML
+- [ ] 화음 악기(piano, guitar, other): 다성 추출 후 단선율 여러 개로 분할 (선율 하나 = 머리 하나)
+- [ ] 베이스: 단선율 추출
+- [ ] 드럼: 타격 이벤트 추출 → 비트박스 입력 형식
+- [ ] 템포 맵 추출(비트 추적)과 MusicXML `<sound tempo>` 반영
+- [ ] 가사 텍스트를 보컬 음표에 음절 단위로 정렬하고 `<lyric>`으로 기록
+- [ ] 악기 파트의 가사(예: "du", "la" 같은 의성 음절) 자동 부여
+- [ ] (선택) 음성 인식으로 가사 초안 생성
+
+### 3. render
+- [ ] 패치: 템포 맵 보존 (`musicxml-to-notes.ts`와 notes JSON, 필요하면 `render notes`)
+- [ ] 패치: 비트박스 이벤트 타임라인 입력
+- [ ] 파트별 `render notes --tele` 호출
+- [ ] 파트 WAV를 섞어서 `mix.wav` 생성
+
+### 4. video
+- [ ] `.tele` 형식 문서(`docs/tele.md`): 원본 v1 형식 요약과, 이 프로젝트에서 확장한 내용
+- [ ] 외형 설정 파일 형식 정의 (체형 외의 색상, 카메라, 해상도, fps 등)
+- [ ] 원본 three.js 머리 렌더러를 헤드리스 브라우저에서 프레임 단위로 구동
+- [ ] `.tele`(약 62.5 fps)를 영상 fps로 보간
+- [ ] 알파 채널 프레임 → ProRes 4444 `.mov`, 옵션으로 WebM
+- [ ] Colab 헤드리스 WebGL 속도 확인
+
+## 보류된 대안
+
+- **2단계 음원 분리:** 보컬 전용 모델(예: BS-RoFormer, MDX 계열)로 보컬을 먼저 분리하고, 반주에 Demucs를 적용함. 단일 모델의 보컬 품질이 부족할 때 도입함.
+
+## 미정 사항
+
+- 영상 화면 구성: 3D 머리만인지, 2D 단면도와 가사 자막을 넣을지
+- 영상 크기(9:16 또는 16:9)와 fps
+- 파트별 체형(male/female/child) 기본값
+- 템포 맵을 보존하는 구체적인 방식: notes JSON에 템포 맵을 추가하는 패치, 또는 bpm 60에 박자를 초 단위로 환산하는 방식
