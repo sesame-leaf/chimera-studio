@@ -1,6 +1,6 @@
 # PLAN
 
-chimera-studio: mp3 한 곡을 입력하면, 모든 파트를 CHIMERA가 합성해서 부른 음악과 파트별 알파 채널 영상을 출력하는 CLI.
+chimera-studio: 악보(MusicXML)의 모든 파트를 CHIMERA가 합성해서 부른 음악과 파트별 알파 채널 영상을 출력하는 CLI. 악보는 외부에서 구한 MusicXML을 쓰거나, mp3에서 자동으로 만든 초안을 사람이 MuseScore에서 고쳐서 씀.
 
 진행 상태 표기: `[ ]` 미착수 · `[~]` 진행 중 · `[x]` 완료
 
@@ -8,6 +8,9 @@ chimera-studio: mp3 한 곡을 입력하면, 모든 파트를 CHIMERA가 합성�
 
 | 항목 | 결정 |
 |---|---|
+| 입력 (2026-11-29) | 두 경로를 모두 지원함: 외부 MusicXML을 직접 쓰는 경로와, mp3 → separate → transcribe로 초안을 만들어 사람이 고치는 경로. 자동 추출은 한계가 있어 초안 용도임 |
+| 파트 나누기 (2026-11-29) | 모든 악보는 render 전에 split을 거쳐 "머리 하나가 부를 단선율 하나 = 파일 하나"로 나눔. 이미 단선율인 악보(transcribe 결과 등)는 그대로 나옴. 사람이 고친 악보에 화음이나 겹친 선율이 생길 수 있어서 경로를 나누지 않음 |
+| 화음 (2026-11-29) | 화음은 음 개수만큼 머리를 나누어 부름. 예: 4음 화음 → 머리 4개 |
 | 원본 연동 | `vendor/chimera-vocal-synth` git submodule + `patches/`의 패치 파일. 원본 코드를 직접 수정하지 않음 |
 | 구현 언어 | 조율 CLI는 Python. 원본 Rust CLI(`chimera`)와 bun 도구는 하위 프로세스로 호출 |
 | 개발 방식 | TDD |
@@ -16,7 +19,7 @@ chimera-studio: mp3 한 곡을 입력하면, 모든 파트를 CHIMERA가 합성�
 | 가사 언어 | 한국어, 영어 |
 | 음원 분리 | Demucs `htdemucs_6s` 단일 모델로 시작 (아래 "보류된 대안" 참고) |
 | 음표 추출 | 단선율 stem(vocals, bass)은 librosa pYIN으로 추출. 품질에 따라 basic-pitch 도입을 검토함. torch를 쓰지 않음 |
-| 드럼 | 음높이 악보 대신 타격 이벤트로 변환해서 `render beatbox`로 합성 |
+| 드럼 | 악보의 드럼 파트(음높이가 없는 타악기 파트)를 타격 이벤트로 변환해서 `render beatbox`로 합성. 원본 변환기는 음높이 없는 파트를 거부하므로 별도 경로가 필요함 |
 | 중간 산출물 | 단계마다 파일로 저장하고, 중간 파일부터 다시 실행할 수 있음. MusicXML은 MuseScore에서 사람이 수정하는 지점 |
 | 박자 정보 | 템포 변화(템포 맵)를 보존함 |
 | `.tele` | 버전 번호를 넣고 문서화함. 외형 설정은 `.tele`에 넣지 않고 별도 설정 파일로 분리 |
@@ -25,14 +28,28 @@ chimera-studio: mp3 한 곡을 입력하면, 모든 파트를 CHIMERA가 합성�
 ## 파이프라인과 CLI
 
 ```
-chimera-studio separate   song.mp3                     → stems/*.wav
-chimera-studio transcribe WORK --lyrics lyrics.txt     → WORK/scores/*.musicxml   (사람이 수정 가능)
-chimera-studio render     scores/                      → parts/*.wav, parts/*.tele, mix.wav
-chimera-studio video      parts/*.tele [--look x.toml] → parts/*.mov (또는 --webm)
-chimera-studio all        song.mp3 --lyrics lyrics.txt → 전체 실행
+[초안 경로, 선택]  mp3 → separate → transcribe ─┐
+                                               ├→ 악보(MusicXML) ← 사람이 MuseScore에서 편집
+[직접 경로]       외부 MusicXML ────────────────┘
+                                               ↓
+                    split: 머리 하나가 부를 단선율 하나 = 파일 하나
+                                               ↓
+                    render: 파트별 WAV + .tele, 합친 음악
+                                               ↓
+                    video: 파트별 알파 채널 영상
 ```
 
-render 단계 내부: MusicXML → `bun tools/musicxml-to-notes.ts` → notes JSON → `chimera render notes <in.json> <out> <body> --tele <out>.tele`
+CLI (인자 형식은 구현하면서 바뀔 수 있음):
+
+```
+chimera-studio separate   song.mp3                     → WORK/stems/*.wav
+chimera-studio transcribe WORK --lyrics lyrics.txt     → WORK/scores/*.musicxml   (초안)
+chimera-studio split      score.musicxml... --work WORK → WORK/voices/*.musicxml (+ 드럼 파트는 비트박스 입력)
+chimera-studio render     WORK                         → WORK/parts/*.wav, *.tele, WORK/mix.wav
+chimera-studio video      WORK [--look x.toml]         → WORK/parts/*.mov (또는 --webm)
+```
+
+render 단계 내부: 단선율 MusicXML → `bun tools/musicxml-to-notes.ts` → notes JSON → `chimera render notes <in.json> <out> <body> --tele <out>.tele`. 드럼 파트 → 비트박스 입력 → `chimera render beatbox`(패치 필요)
 
 ## 원본 조사 결과 (submodule `68b4bc7` 기준)
 
@@ -82,8 +99,17 @@ render 단계 내부: MusicXML → `bun tools/musicxml-to-notes.ts` → notes JS
   - 보컬 음역이 MIDI 36~82로 나옴. 낮은 쪽은 옥타브 오류나 반주 소리가 섞인 것으로 추정함
   - 템포가 마디마다 63~78 bpm 사이에서 흔들려서 템포 변경이 46번 기록됨. 비트 추적의 오차로 보임 → 평활화 필요. 67 bpm이 실제 템포의 절반일 가능성도 있음(그러면 격자가 실제로는 8분음표 단위가 됨)
 - [x] 끊김 노이즈: 소절 끝에서 목소리가 숨소리로 흐려질 때 pYIN이 음높이를 계속 이어 붙여(흔히 한 옥타브 아래) 갑자기 낮은 음이 생겼음. stem별로 목소리 확률과 음량 기준으로 구간을 걸러 내고(보컬 0.05와 -60 dB, 베이스는 음량만), 소절 끝의 0.3초 미만이고 5반음 이상 떨어지는 꼬리 음을 지움. 시험곡 보컬 음표 446 → 368개(가사 341음절). 귀로 확인하는 작업이 남음
-- [x] MuScriptor 시험(T4 GPU, large 모델, Python 3.12 별도 환경): 원곡 전체는 약 4분, 보컬 stem은 약 1분 40초 걸림. 귀로 비교한 결과 보컬은 pYIN 방식이 더 가까웠고, MuScriptor는 보컬에서도 악기 음을 따라가는 경우가 있었음. 원곡에서는 어쿠스틱 기타 707음, 목소리 181음, 드럼 3음만 나왔고 베이스와 피아노 트랙은 없었음. 보컬 stem에서는 목소리 375음이 나옴. pYIN 곡선과 비교하면 시간을 0.5초 밀었을 때 음높이 일치가 66.5%로 가장 높으므로, 가중치 라이선스는 CC BY-NC 4.0(비상업)이고 Hugging Face 인증이 필요함. 악기 stem별 시험은 하지 않음
+- [x] MuScriptor 시험(T4 GPU, large 모델, Python 3.12 별도 환경): 원곡 전체는 약 4분, 보컬 stem은 약 1분 40초 걸림. 귀로 비교한 결과 보컬은 pYIN 방식이 더 가까웠고, MuScriptor는 보컬에서도 악기 음을 따라가는 경우가 있었음. 원곡에서는 어쿠스틱 기타 707음, 목소리 181음, 드럼 3음만 나왔고 베이스와 피아노 트랙은 없었음. 보컬 stem에서는 목소리 375음이 나옴. pYIN 곡선과 비교하면 시간을 0.5초 밀었을 때 음높이 일치가 66.5%로 가장 높았음(시간 정렬이나 분석 스크립트의 MIDI 해석 문제로 추정하며, 확인하지 않음). 가중치 라이선스는 CC BY-NC 4.0(비상업)이고 Hugging Face 인증이 필요함. 악기 stem별 시험은 하지 않음
 - [ ] (선택) 음성 인식으로 가사 초안 생성
+
+### 2b. split
+악보 하나(여러 파트, 화음, 한 보표에 겹친 선율 포함 가능)를 머리 하나가 부를 단선율 파일 여러 개로 나눔. 원본 `musicxml-to-notes.ts`가 받아들이는 형식(한 파트, 한 성부, 화음 없음)으로 출력함.
+- [ ] 여러 파트가 든 악보 → 파트별 파일
+- [ ] 한 보표에 겹친 선율(MusicXML `<voice>`, `<backup>`) → 성부별 파일
+- [ ] 화음 → 음 개수만큼 단선율로 나눔. 화음의 음 개수가 바뀌는 구간(예: 3음 → 4음)에서 각 선율에 어느 음을 줄지 정하는 규칙이 필요함 (예: 위에서부터 순서대로, 빈 자리는 쉼표)
+- [ ] 가사: 가사가 붙은 선율은 그대로 유지하고, 화음을 나눠 새로 생긴 선율에는 가사를 복사하거나 의성 음절을 붙임 (규칙 미정)
+- [ ] 드럼 파트(음높이 없는 타악기) → 비트박스 입력 형식으로 따로 내보냄
+- [ ] 템포 표시와 박자표는 모든 출력 파일에 유지
 
 ### 3. render
 - [x] 패치 `0001-musicxml-to-notes-non-latin-lyrics`: `musicxml-to-notes.ts` 한국어 가사 지원. 원래 `replace(/[^A-Za-z']/g, "")`가 라틴 문자 외의 글자를 지워서 한글 가사가 "has no letters" 오류로 중단되었음. 필터를 `\p{L}\p{M}`으로 바꾸고, 원본 테스트 파일에 한국어 테스트 3개를 추가함. 변환 결과가 `render notes --tele`까지 렌더링되는 것도 확인함
