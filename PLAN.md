@@ -118,10 +118,12 @@ render 단계 내부: 단선율 MusicXML → `bun tools/musicxml-to-notes.ts` �
 
 ### 3. render
 - [x] 패치 `0001-musicxml-to-notes-non-latin-lyrics`: `musicxml-to-notes.ts` 한국어 가사 지원. 원래 `replace(/[^A-Za-z']/g, "")`가 라틴 문자 외의 글자를 지워서 한글 가사가 "has no letters" 오류로 중단되었음. 필터를 `\p{L}\p{M}`으로 바꾸고, 원본 테스트 파일에 한국어 테스트 3개를 추가함. 변환 결과가 `render notes --tele`까지 렌더링되는 것도 확인함
-- [ ] 패치: 템포 맵 보존 (`musicxml-to-notes.ts`와 notes JSON, 필요하면 `render notes`)
-- [ ] 패치: 비트박스 이벤트 타임라인 입력
-- [ ] 파트별 `render notes --tele` 호출
-- [ ] 파트 WAV를 섞어서 `mix.wav` 생성
+- [x] 패치 `0002-musicxml-to-notes-tempo-changes`: 템포가 바뀌는 파트는 bpm 60(1박 = 1초)으로 쓰고, 각 음의 길이를 그 음이 놓인 템포에서의 초로 바꿈. 마디 중간의 템포 변경, 붙임줄, 쉼표도 처리함. 템포가 하나이거나 `--bpm`을 주면 이전과 같음. notes JSON에 템포 맵을 넣는 방식은 Rust 수정이 필요해서 택하지 않음
+- [ ] 패치: 비트박스 이벤트 타임라인 입력 (split이 만드는 `*.drums.json`을 읽도록)
+- [x] `chimera-studio render WORK [--body NAME=BODY ...]`: `WORK/voices/*.musicxml`마다 변환기와 `chimera render notes --tele`를 실행해서 `WORK/parts/<이름>.wav`와 `.tele`를 만듦. 기본 체형은 female
+- [x] 파트 WAV를 더해서 `WORK/mix.wav` 생성. 합이 찢어질 만큼 크면 전체 크기를 줄임
+- 시험곡(보컬 female, 베이스 male, 188초): 2코어 CPU에서 4분 49초. CHIMERA는 마지막 음 뒤에 약 0.7초의 꼬리를 붙임
+- [ ] 파트 수가 많을 때 렌더링 시간: 파트 하나에 곡 길이의 약 0.8배가 걸리므로, 머리가 많으면 병렬 실행을 검토함
 
 ### 4. video
 - [ ] `.tele` 형식 문서(`docs/tele.md`): 원본 v1 형식 요약과, 이 프로젝트에서 확장한 내용

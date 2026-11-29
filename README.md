@@ -1,8 +1,8 @@
 # chimera-studio
 
-chimera-studio는 mp3 한 곡을 입력받아서, 곡의 모든 파트를 [CHIMERA](https://github.com/jamesondh/chimera-vocal-synth)로 합성하는 CLI입니다. CHIMERA는 물리 모델링 방식의 음성 합성기입니다. 최종 출력은 CHIMERA가 합성한 음악과, 파트별 알파 채널 영상입니다.
+chimera-studio는 악보(MusicXML)의 모든 파트를 [CHIMERA](https://github.com/jamesondh/chimera-vocal-synth)로 합성하는 CLI입니다. CHIMERA는 물리 모델링 방식의 음성 합성기입니다. 최종 출력은 CHIMERA가 합성한 음악과, 파트별 알파 채널 영상입니다. 악보는 외부에서 구한 MusicXML을 쓰거나, mp3에서 자동으로 만든 초안을 MuseScore에서 고쳐서 씁니다.
 
-> 이 프로젝트는 개발 초기 단계입니다. 현재는 음원 분리(`separate`), 보컬과 베이스의 악보 변환(`transcribe`), 패치 적용(`apply-patches`)이 동작합니다. 자세한 내용은 [진행 상태](#진행-상태)를 참고하세요.
+> 이 프로젝트는 개발 단계입니다. 현재는 영상 생성(`video`)과 드럼 합성을 뺀 나머지가 동작합니다. 자세한 내용은 [진행 상태](#진행-상태)를 참고하세요.
 
 ## 원본 CHIMERA와의 관계
 
@@ -16,16 +16,25 @@ chimera-studio는 원본 CHIMERA를 대체하지 않고, 원본 위에 곡 단�
 
 ## 파이프라인
 
-파이프라인은 네 단계로 구성됩니다. 단계마다 결과를 파일로 저장하므로, 중간 파일부터 다시 실행할 수 있도록 설계되어 있습니다.
+단계마다 결과를 파일로 저장하므로, 중간 파일부터 다시 실행할 수 있습니다.
 
 ```
-mp3 ─ separate ─> stems/*.wav ─ transcribe ─> scores/*.musicxml ─ render ─> parts/*.wav, parts/*.tele, mix.wav ─ video ─> parts/*.mov
+[초안 경로, 선택]  mp3 → separate → transcribe ─┐
+                                               ├→ 악보(MusicXML) ← 사람이 MuseScore에서 편집
+[직접 경로]       외부 MusicXML ────────────────┘
+                                               ↓
+                    split: 머리 하나가 부를 단선율 하나 = 파일 하나
+                                               ↓
+                    render: 파트별 WAV + .tele, 합친 음악
+                                               ↓
+                    video: 파트별 알파 채널 영상
 ```
 
-1. **separate**: Demucs `htdemucs_6s` 모델로 곡을 vocals, drums, bass, guitar, piano, other 여섯 개 스템으로 분리합니다.
-2. **transcribe**: 드럼 스템에서 박의 시각(템포 맵)을 찾고, 보컬과 베이스 스템에서 음높이를 추출해서 MusicXML 악보를 만듭니다. 사용자가 입력한 가사 텍스트는 보컬 음표에 음절 단위로 배정합니다. MusicXML은 사람이 MuseScore에서 직접 수정할 수 있는 지점입니다. 화음 악기(piano, guitar, other)와 드럼은 아직 변환하지 않습니다. 드럼은 앞으로 음높이 악보 대신 타격 이벤트로 변환할 계획입니다.
-3. **render** (계획): 원본의 `tools/musicxml-to-notes.ts`로 MusicXML을 notes JSON으로 바꾸고, `chimera render notes ... --tele`로 파트별 WAV와 `.tele`를 만든 다음, 파트 WAV를 섞어서 `mix.wav`를 만듭니다. 드럼은 `chimera render beatbox`로 합성합니다.
-4. **video** (계획): `.tele` 파일을 원본의 three.js 머리 렌더러로 그려서 파트별 알파 채널 영상을 만듭니다. 기본 형식은 ProRes 4444 `.mov`이고, 옵션으로 WebM(VP9 알파)을 지원할 예정입니다.
+1. **separate** (초안 경로): Demucs `htdemucs_6s` 모델로 곡을 vocals, drums, bass, guitar, piano, other 여섯 개 스템으로 분리합니다.
+2. **transcribe** (초안 경로): 드럼 스템에서 박의 시각(템포 맵)을 찾고, 보컬과 베이스 스템에서 음높이를 추출해서 MusicXML 악보를 만듭니다. 사용자가 입력한 가사 텍스트는 보컬 음표에 음절 단위로 배정합니다. 자동 추출에는 한계가 있으므로, 결과는 MuseScore에서 고쳐 쓰는 초안으로 봐야 합니다. 화음 악기와 드럼은 변환하지 않습니다.
+3. **split**: 악보를 "머리 하나가 부를 단선율 하나"씩 파일로 나눕니다. 여러 파트, 한 보표에 겹친 선율, 화음을 나누고, 드럼 파트는 비트박스용 타격 목록으로 따로 내보냅니다. 화음은 위의 음부터 1번, 2번, … 머리에 배정하고, 1번 머리만 원래 가사를 부르며 나머지 머리는 "u"로 부릅니다.
+4. **render**: 각 단선율 악보를 원본의 `tools/musicxml-to-notes.ts`로 notes JSON으로 바꾸고, `chimera render notes ... --tele`로 파트별 WAV와 `.tele`를 만든 다음, 모든 파트를 더해서 `mix.wav`를 만듭니다. 드럼 합성은 아직 지원하지 않습니다.
+5. **video** (계획): `.tele` 파일을 원본의 three.js 머리 렌더러로 그려서 파트별 알파 채널 영상을 만듭니다. 기본 형식은 ProRes 4444 `.mov`이고, 옵션으로 WebM(VP9 알파)을 지원할 예정입니다.
 
 `.tele`는 CHIMERA가 렌더링 중에 기록하는 음향 상태 파일입니다. v1 형식은 원본의 `crates/chimera-cli/src/render.rs`에 있는 `TeleRecorder`에 문서화되어 있습니다.
 
@@ -36,12 +45,13 @@ mp3 ─ separate ─> stems/*.wav ─ transcribe ─> scores/*.musicxml ─ rend
 | 단계 | 상태 |
 |---|---|
 | 0. 기반 (submodule, 패키지 골격, `apply-patches`, `scripts/setup.sh`) | 완료 |
-| 1. separate | 동작함. 보컬 전용 모델 도입 여부는 아직 검토 중입니다 |
-| 2. transcribe | 보컬과 베이스는 동작함. 화음 악기와 드럼은 미구현입니다 |
-| 3. render | 한국어 가사 패치(`0001`)만 완료. CLI 명령은 미구현입니다 |
+| 1. separate | 동작함 |
+| 2. transcribe | 보컬과 베이스는 동작함(초안 수준). 개선은 중단했습니다 |
+| 2b. split | 동작함. 실제 MuseScore 악보로는 아직 검증하지 않았습니다 |
+| 3. render | 동작함. 드럼(비트박스) 합성은 미구현입니다 |
 | 4. video | 미착수 |
 
-CLI에는 `render`, `video`, `all` 명령이 등록되어 있지만, 실행하면 `not implemented yet`을 출력하고 종료 코드 1로 끝납니다.
+CLI에는 `video`와 `all` 명령이 등록되어 있지만, 실행하면 `not implemented yet`을 출력하고 종료 코드 1로 끝납니다.
 
 ## 설치
 
@@ -119,6 +129,29 @@ chimera-studio evaluate song
 
 변환 방식을 바꿨을 때 결과가 좋아졌는지 숫자로 확인하는 용도입니다.
 
+### 악보 나누기
+
+```bash
+chimera-studio split score.musicxml --work song
+```
+
+악보를 머리 하나가 부를 단선율 파일로 나눠서 `song/voices/<이름>.musicxml`에 씁니다. `.mxl`(압축된 MusicXML)도 읽고, 악보 파일을 여러 개 줄 수도 있습니다. 파일 이름은 파트 이름을 바탕으로 정하며, 한 보표의 선율마다 `-v<N>`, 화음의 줄마다 `-<k>`(1이 맨 위)가 붙습니다. 예를 들어 `piano-v1-2`는 피아노 첫 번째 선율에서 위에서 두 번째 음입니다. 드럼 파트는 `song/voices/<이름>.drums.json`으로 내보냅니다. 실행할 때마다 `voices/`의 이전 결과를 지우고 새로 씁니다.
+
+`transcribe`가 만든 초안은 이미 단선율이므로 그대로 나옵니다. 그래도 MuseScore에서 고치는 동안 화음이 생길 수 있으므로, 언제나 split을 거친 뒤 render로 넘깁니다.
+
+### 합성
+
+```bash
+chimera-studio render song --body bass=male
+```
+
+`song/voices/*.musicxml`을 하나씩 CHIMERA로 불러서 `song/parts/<이름>.wav`와 `.tele`를 만들고, 모든 파트를 더해서 `song/mix.wav`를 만듭니다. 합이 너무 커서 소리가 찢어질 때는 전체 크기를 줄입니다.
+
+- `--body 이름=체형`으로 파트마다 목소리 체형을 정합니다. 체형은 `male`, `female`, `child` 중 하나이며, 기본값은 `female`입니다. 여러 번 줄 수 있습니다.
+- 악보 중간에 템포가 바뀌어도 그 변화를 따라 부릅니다(패치 `0002`).
+- 드럼 파트(`*.drums.json`)는 아직 합성하지 않고, 건너뛰었다고 알립니다.
+- CHIMERA는 마지막 음 뒤에 약 0.7초의 꼬리를 붙입니다. 2코어 CPU에서 파트 하나를 렌더링하는 데 곡 길이의 약 0.8배가 걸립니다.
+
 ### 패치 적용
 
 ```bash
@@ -133,7 +166,6 @@ chimera-studio apply-patches
 
 ```
 # 계획: 아직 구현되지 않았습니다
-chimera-studio render     scores/                      → parts/*.wav, parts/*.tele, mix.wav
 chimera-studio video      parts/*.tele [--look x.toml] → parts/*.mov (또는 --webm)
 chimera-studio all        song.mp3 --lyrics lyrics.txt → 전체 실행
 ```
@@ -147,8 +179,9 @@ chimera-studio all        song.mp3 --lyrics lyrics.txt → 전체 실행
 | 패치 | 목적 |
 |---|---|
 | `0001-musicxml-to-notes-non-latin-lyrics.patch` | `tools/musicxml-to-notes.ts`가 한국어 가사를 처리하도록 합니다. 원래 코드는 `replace(/[^A-Za-z']/g, "")`로 라틴 문자 외의 글자를 지웠기 때문에, 한글 가사가 "has no letters" 오류로 중단되었습니다. 필터를 유니코드 문자 클래스(`\p{L}\p{M}`)로 바꾸고, `tests/musicxml-to-notes.test.ts`에 한국어 가사 테스트 3개를 추가합니다. |
+| `0002-musicxml-to-notes-tempo-changes.patch` | 원래 변환기는 파트 전체를 첫 템포로 불렀습니다. 템포가 바뀌는 파트는 bpm 60(1박 = 1초)으로 쓰고, 각 음의 길이를 그 음이 놓인 템포에서의 초로 바꿔서, 템포 변화가 그대로 유지되게 합니다. 템포가 하나뿐이거나 `--bpm`을 주면 이전과 같습니다. 테스트 4개를 추가합니다. |
 
-템포 맵 보존과 비트박스 이벤트 타임라인 입력을 위한 패치도 계획되어 있습니다(PLAN.md 3단계).
+비트박스 이벤트 타임라인 입력을 위한 패치도 계획되어 있습니다(PLAN.md 3단계).
 
 ## 개발
 
@@ -159,6 +192,8 @@ chimera-studio all        song.mp3 --lyrics lyrics.txt → 전체 실행
 - `src/chimera_studio/cli.py`: CLI 진입점과 하위 명령 정의
 - `src/chimera_studio/separate.py`: 1단계 음원 분리(Demucs 호출)
 - `src/chimera_studio/transcribe/`: 2단계 악보 변환. 템포 맵(`tempo.py`, `beats.py`), 음높이 추출(`pitch.py`), 16분음표 격자 맞춤(`quantize.py`), 가사 배정(`lyrics.py`), MusicXML 작성(`musicxml.py`), 전체 흐름(`pipeline.py`)으로 나뉩니다.
+- `src/chimera_studio/split.py`: 악보를 단선율 파일로 나누기
+- `src/chimera_studio/render.py`: CHIMERA 합성과 섞기
 - `src/chimera_studio/evaluate.py`: 악보와 스템을 비교하는 평가
 - `src/chimera_studio/upstream.py`: 원본 checkout과 빌드 결과물의 경로
 - `src/chimera_studio/vendor.py`: submodule에 패치를 적용하는 기능
