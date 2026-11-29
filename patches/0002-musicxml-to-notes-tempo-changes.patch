@@ -1,0 +1,92 @@
+diff --git a/tests/musicxml-to-notes.test.ts b/tests/musicxml-to-notes.test.ts
+index 1ffbf93..62af600 100644
+--- a/tests/musicxml-to-notes.test.ts
++++ b/tests/musicxml-to-notes.test.ts
+@@ -119,4 +119,31 @@ describe("musicxml-to-notes", () => {
+     expect(r.code).toBe(0);
+     expect(JSON.parse(r.out).lyrics).toBe("나 love");
+   });
++
++  const slower = (t: number) => `<direction><sound tempo="${t}"/></direction>`;
++
++  test("a score that changes tempo is written at 60 bpm, one beat a second, so every note keeps its time", () => {
++    // 4 beats at 100 bpm are 2.4 s; 4 beats at 50 bpm are 4.8 s
++    const r = run(score([note("C", 4, [["single", "one"]]), slower(50) + note("D", 4, [["single", "two"]])]));
++    expect(r.code).toBe(0);
++    expect(JSON.parse(r.out)).toMatchObject({ bpm: 60, notes: [[60, 2.4], [62, 4.8]] });
++  });
++
++  test("a tempo change inside a measure applies from where it is written, rests included", () => {
++    const r = run(score([note("C", 2, [["single", "one"]]) + slower(50) + `<note><rest/><duration>1</duration></note>` + note("D", 1, [["single", "two"]])]));
++    expect(r.code).toBe(0);
++    expect(JSON.parse(r.out).notes).toEqual([[60, 1.2], [0, 1.2], [62, 1.2]]);
++  });
++
++  test("a note tied across a tempo change is one note, each piece at its own tempo", () => {
++    const r = run(score([note("C", 4, [["single", "one"]], '<tie type="start"/>'), slower(50) + note("C", 2, [], '<tie type="stop"/>')]));
++    expect(r.code).toBe(0);
++    expect(JSON.parse(r.out).notes).toEqual([[60, 4.8]]);
++  });
++
++  test("--bpm still sings everything at one tempo, in beats", () => {
++    const r = run(score([note("C", 4, [["single", "one"]]), slower(50) + note("D", 4, [["single", "two"]])]), "--bpm", "90");
++    expect(r.code).toBe(0);
++    expect(JSON.parse(r.out)).toMatchObject({ bpm: 90, notes: [[60, 4], [62, 4]] });
++  });
+ });
+diff --git a/tools/musicxml-to-notes.ts b/tools/musicxml-to-notes.ts
+index 3cfad8c..5ae0c3e 100644
+--- a/tools/musicxml-to-notes.ts
++++ b/tools/musicxml-to-notes.ts
+@@ -111,7 +111,14 @@ if (!body) fail(`no part ${partId}; the parts are: ${parts.map((p) => `${p.id} (
+ const tempos = attrs(xml, "sound").flatMap((a) => (a.tempo ? [a.tempo] : []));
+ const bpm = Number(bpmArg ?? tempos[0] ?? fail("the score has no tempo: give --bpm"));
+ if (!(bpm > 0)) fail(`bad bpm: ${bpmArg ?? tempos[0]}`);
+-if (new Set(tempos).size > 1) console.error(`warning: the score changes tempo (${tempos.join(", ")}); all of it is sung at ${bpm} bpm`);
++// A part that changes tempo (and no --bpm) is written at 60 bpm, one beat a second: each note's
++// beats become its seconds at the tempo it is written under, so the whole part keeps its time.
++const partTempos = attrs(body, "sound").flatMap((a) => (a.tempo ? [Number(a.tempo)] : []));
++const changing = !bpmArg && new Set(partTempos).size > 1;
++let tempo = bpm;
++const round = (b: number) => Math.round(b * 1e6) / 1e6;
++if (changing) console.error(`the part changes tempo (${partTempos.join(", ")}); written at 60 bpm, one beat a second`);
++else if (new Set(tempos).size > 1) console.error(`warning: the score changes tempo (${tempos.join(", ")}); all of it is sung at ${bpm} bpm`);
+ 
+ const notes: [number, number][] = [];
+ /** one per sounding note: a lyric syllable or a melisma */
+@@ -175,7 +182,13 @@ if (verses.size > passes) console.error(`warning: the part has ${verses.size} ly
+ 
+ for (const { number: measure, xml: mxml, pass } of order) {
+   // <attributes>, <note>, <backup> and <forward> in document order
+-  for (const e of mxml.matchAll(/<(attributes|note|backup|forward)\b[^>]*>([\s\S]*?)<\/\1>/g)) {
++  // ... and each <sound tempo>, so a change applies from where it is written
++  for (const e of mxml.matchAll(/<(attributes|note|backup|forward)\b[^>]*>([\s\S]*?)<\/\1>|<sound\b([^>]*)>/g)) {
++    if (e[3] !== undefined) {
++      const t = attrsOf(e[3]).tempo;
++      if (t && changing) tempo = Number(t);
++      continue;
++    }
+     const [, kind, x] = e;
+     if (kind === "attributes") {
+       const d = tag(x, "divisions");
+@@ -185,7 +198,7 @@ for (const { number: measure, xml: mxml, pass } of order) {
+     if (kind !== "note") fail(`measure ${measure}: <${kind}> (more than one voice in a part) is not supported`);
+     if (has(x, "chord") || has(x, "grace") || has(x, "cue")) continue;
+     if (!divisions) fail("a note before <divisions>");
+-    const beats = Number(tag(x, "duration")) / divisions;
++    const beats = (Number(tag(x, "duration")) / divisions) * (changing ? 60 / tempo : 1);
+     if (has(x, "rest")) {
+       const last = notes[notes.length - 1];
+       if (last && last[0] <= 0) last[1] += beats;
+@@ -277,8 +290,9 @@ if (warnings.size) console.error(`${partId} warnings:\n${list(warnings)}`);
+ if (errors.size) fail(`${partId}: the dictionary can't fit these words to their notes; respell them with --spell word=respelling:\n${list(errors)}`);
+ 
+ const lyrics = tokens.join("").trim();
+-const out = JSON.stringify({ bpm, lyrics, notes });
++const written = changing ? 60 : bpm;
++const out = JSON.stringify({ bpm: written, lyrics, notes: notes.map(([m, b]) => [m, round(b)]) });
+ if (outPath) await Bun.write(outPath, out + "\n");
+ else console.log(out);
+ const sounding = notes.filter((n) => n[0] > 0).length;
+-console.error(`${partId}: ${sounding} sung notes, ${notes.reduce((s, n) => s + n[1], 0)} beats at ${bpm} bpm`);
++console.error(`${partId}: ${sounding} sung notes, ${round(notes.reduce((s, n) => s + n[1], 0))} beats at ${written} bpm`);
