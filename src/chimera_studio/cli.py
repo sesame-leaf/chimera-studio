@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from chimera_studio.evaluate import evaluate
+from chimera_studio.render import RenderError, render
 from chimera_studio.separate import SeparateError, separate
 from chimera_studio.transcribe.pipeline import TranscribeError, transcribe
 from chimera_studio.upstream import PATCHES, VENDOR
@@ -31,6 +32,9 @@ def build_parser() -> argparse.ArgumentParser:
     tp = stages["transcribe"]
     tp.add_argument("work", type=Path, help="work directory holding stems/")
     tp.add_argument("--lyrics", type=Path, help="lyrics text file (UTF-8); without it the vocals sing 'la'")
+    rp = stages["render"]
+    rp.add_argument("work", type=Path, help="work directory holding voices/")
+    rp.add_argument("--body", action="append", default=[], metavar="NAME=BODY", help="a voice's body: male, female or child (default female)")
     ev = sub.add_parser("evaluate", help="compare each score with the stem it came from")
     ev.add_argument("work", type=Path)
     ap = sub.add_parser("apply-patches", help="apply patches/ to the upstream submodule")
@@ -60,6 +64,21 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         for name, path in stems.items():
             print(f"{name}\t{path}")
+        return 0
+    if args.command == "render":
+        if any("=" not in b for b in args.body):
+            print("error: --body takes name=body, e.g. --body bass=male", file=sys.stderr)
+            return 1
+        try:
+            result = render(args.work, dict(b.split("=", 1) for b in args.body))
+        except RenderError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        for name, (wav, _) in result.parts.items():
+            print(f"{name}\t{wav}")
+        print(f"mix\t{result.mix}")
+        if result.skipped:
+            print(f"skipped (drums, not rendered yet): {', '.join(result.skipped)}", file=sys.stderr)
         return 0
     if args.command == "evaluate":
         try:

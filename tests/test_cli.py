@@ -6,7 +6,7 @@ from chimera_studio.cli import main
 
 STAGES = ["separate", "transcribe", "render", "video", "all"]
 TOOLS = ["apply-patches", "evaluate"]
-UNIMPLEMENTED = ["render", "video", "all"]
+UNIMPLEMENTED = ["video", "all"]
 
 
 def test_help_lists_every_stage(capsys: pytest.CaptureFixture[str]) -> None:
@@ -148,3 +148,37 @@ def test_evaluate_command_prints_a_table(tmp_path, capsys: pytest.CaptureFixture
 def test_evaluate_without_analysis_is_an_error(tmp_path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["evaluate", str(tmp_path)]) == 1
     assert "transcribe" in capsys.readouterr().err
+
+
+def test_render_command_passes_bodies(tmp_path, capsys: pytest.CaptureFixture[str], monkeypatch) -> None:
+    from chimera_studio.render import RenderResult
+
+    calls = []
+
+    def fake(work, bodies):
+        calls.append((work, bodies))
+        return RenderResult(parts={"lead": (work / "parts/lead.wav", work / "parts/lead.tele")}, mix=work / "mix.wav", skipped=["kit"])
+
+    monkeypatch.setattr("chimera_studio.cli.render", fake)
+
+    assert main(["render", str(tmp_path), "--body", "bass=male", "--body", "lead=child"]) == 0
+    assert calls == [(tmp_path, {"bass": "male", "lead": "child"})]
+    out, err = capsys.readouterr()
+    assert "lead" in out and "mix.wav" in out
+    assert "kit" in err
+
+
+def test_render_rejects_a_malformed_body(tmp_path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["render", str(tmp_path), "--body", "bass"]) == 1
+    assert "name=body" in capsys.readouterr().err
+
+
+def test_render_errors_are_reported(tmp_path, capsys: pytest.CaptureFixture[str], monkeypatch) -> None:
+    from chimera_studio.render import RenderError
+
+    def boom(work, bodies):
+        raise RenderError("no voices: run split first")
+
+    monkeypatch.setattr("chimera_studio.cli.render", boom)
+    assert main(["render", str(tmp_path)]) == 1
+    assert "run split first" in capsys.readouterr().err
