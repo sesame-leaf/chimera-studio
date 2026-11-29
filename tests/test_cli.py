@@ -148,3 +148,31 @@ def test_evaluate_command_prints_a_table(tmp_path, capsys: pytest.CaptureFixture
 def test_evaluate_without_analysis_is_an_error(tmp_path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["evaluate", str(tmp_path)]) == 1
     assert "transcribe" in capsys.readouterr().err
+
+
+def test_split_is_listed_in_help(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    assert "split" in capsys.readouterr().out
+
+
+def test_split_command(tmp_path, capsys: pytest.CaptureFixture[str], monkeypatch) -> None:
+    from chimera_studio.split import SplitResult
+
+    calls = []
+
+    def fake(scores, work):
+        calls.append((scores, work))
+        return SplitResult(voices={"piano-1": work / "voices" / "piano-1.musicxml"}, drums={"drums": work / "voices" / "drums.drums.json"})
+
+    monkeypatch.setattr("chimera_studio.cli.split", fake)
+
+    assert main(["split", str(tmp_path / "a.musicxml"), str(tmp_path / "b.mxl"), "--work", str(tmp_path / "w")]) == 0
+    assert calls == [([tmp_path / "a.musicxml", tmp_path / "b.mxl"], tmp_path / "w")]
+    out = capsys.readouterr().out
+    assert "piano-1" in out and "drums" in out
+
+
+def test_split_errors_are_reported(tmp_path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["split", str(tmp_path / "missing.musicxml"), "--work", str(tmp_path / "w")]) == 1
+    assert "missing.musicxml" in capsys.readouterr().err

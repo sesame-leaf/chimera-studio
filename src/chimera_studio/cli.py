@@ -7,7 +7,11 @@ import sys
 from pathlib import Path
 
 from chimera_studio.evaluate import evaluate
+import xml.etree.ElementTree as ET
+import zipfile
+
 from chimera_studio.separate import SeparateError, separate
+from chimera_studio.split import SplitError, split
 from chimera_studio.transcribe.pipeline import TranscribeError, transcribe
 from chimera_studio.upstream import PATCHES, VENDOR
 from chimera_studio.vendor import PatchError, apply_patches
@@ -31,6 +35,9 @@ def build_parser() -> argparse.ArgumentParser:
     tp = stages["transcribe"]
     tp.add_argument("work", type=Path, help="work directory holding stems/")
     tp.add_argument("--lyrics", type=Path, help="lyrics text file (UTF-8); without it the vocals sing 'la'")
+    sl = sub.add_parser("split", help="split scores into one singer per file (parts, voices, chord lines; drums to beatbox hits)")
+    sl.add_argument("scores", type=Path, nargs="+", help="MusicXML scores (.musicxml, .xml or .mxl)")
+    sl.add_argument("--work", type=Path, required=True, help="work directory; writes WORK/voices/")
     ev = sub.add_parser("evaluate", help="compare each score with the stem it came from")
     ev.add_argument("work", type=Path)
     ap = sub.add_parser("apply-patches", help="apply patches/ to the upstream submodule")
@@ -41,6 +48,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "split":
+        try:
+            result = split(args.scores, args.work)
+        except (OSError, ET.ParseError, zipfile.BadZipFile, SplitError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        for name, path in result.voices.items():
+            print(f"{name}\t{path}")
+        for name, path in result.drums.items():
+            print(f"{name} (drums)\t{path}")
+        return 0
     if args.command == "apply-patches":
         try:
             result = apply_patches(args.repo, args.patches)
