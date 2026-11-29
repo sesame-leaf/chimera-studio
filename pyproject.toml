@@ -7,7 +7,7 @@ name = "chimera-studio"
 version = "0.1.0"
 description = "Turn a song into CHIMERA-sung audio and per-part alpha-channel video"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

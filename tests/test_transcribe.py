@@ -137,7 +137,9 @@ def test_end_to_end_on_synthetic_stems(work: Path) -> None:
     out = json.loads(p.stdout)
     assert out["lyrics"] == "사랑해요"
     assert [m for m, _ in out["notes"] if m > 0] == [69, 72, 67, 69]
-    assert out["bpm"] == pytest.approx(120, rel=0.05)
+    # a tracked tempo wavers measure to measure, so the converter writes seconds (60 bpm)
+    sung_seconds = sum(b for m, b in out["notes"] if m > 0) * 60 / out["bpm"]
+    assert sung_seconds == pytest.approx(2.0, abs=0.25)  # four 0.5 s tones
 
 
 def test_saves_each_contour_and_where_the_score_starts(work: Path) -> None:
